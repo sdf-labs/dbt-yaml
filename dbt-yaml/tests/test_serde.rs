@@ -5,6 +5,7 @@
     clippy::shadow_unrelated
 )]
 
+use dbt_yaml::value::{Tag, TaggedValue};
 use dbt_yaml::{Mapping, Number, Value};
 use indoc::indoc;
 use serde::ser::SerializeMap;
@@ -306,6 +307,62 @@ fn test_map_with_tagged_key() {
     let thing: Value = dbt_yaml::from_str("!Tag key: value").unwrap();
     let yaml = indoc! {"
         !Tag key: value
+    "};
+    test_serde(&thing, yaml);
+}
+
+#[test]
+fn test_tag_name_with_leading_bang() {
+    let thing: Value = dbt_yaml::from_str("!%21Tag value").unwrap();
+    assert_ne!(thing, dbt_yaml::from_str::<Value>("!Tag value").unwrap());
+    let yaml = indoc! {"
+        !%21Tag value
+    "};
+    test_serde(&thing, yaml);
+
+    let thing: Value = dbt_yaml::from_str("!%21%21Tag value").unwrap();
+    let yaml = indoc! {"
+        !%21%21Tag value
+    "};
+    test_serde(&thing, yaml);
+
+    let thing = Value::tagged(Box::new(TaggedValue {
+        tag: Tag::new("!!Tag"),
+        value: Value::string("value".to_owned()),
+    }));
+    assert_eq!("!%21Tag value\n", dbt_yaml::to_string(&thing).unwrap());
+}
+
+#[test]
+fn test_variant_name_with_leading_bang() {
+    #[derive(Serialize, Deserialize, PartialEq, Debug)]
+    enum Variant {
+        #[serde(rename = "!Newtype")]
+        Newtype(u8),
+        #[serde(rename = "!Tuple")]
+        Tuple(u8, u8),
+        #[serde(rename = "!Struct")]
+        Struct { x: u8 },
+    }
+
+    let thing = Variant::Newtype(1);
+    let yaml = indoc! {"
+        !%21Newtype 1
+    "};
+    test_serde(&thing, yaml);
+
+    let thing = Variant::Tuple(1, 2);
+    let yaml = indoc! {"
+        !%21Tuple
+        - 1
+        - 2
+    "};
+    test_serde(&thing, yaml);
+
+    let thing = Variant::Struct { x: 1 };
+    let yaml = indoc! {"
+        !%21Struct
+        x: 1
     "};
     test_serde(&thing, yaml);
 }

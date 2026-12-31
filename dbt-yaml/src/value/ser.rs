@@ -221,7 +221,7 @@ impl ser::Serializer for Serializer {
         }
         Ok(Value::Tagged(
             Box::new(TaggedValue {
-                tag: Tag::new(variant),
+                tag: Tag::from_name_verbatim(variant),
                 value: to_value(value)?,
             }),
             span,
@@ -386,7 +386,7 @@ impl ser::SerializeTupleVariant for SerializeTupleVariant {
     fn end(self) -> Result<Value> {
         Ok(Value::Tagged(
             Box::new(TaggedValue {
-                tag: Tag::new(self.tag),
+                tag: Tag::from_name_verbatim(self.tag),
                 value: Value::sequence(self.sequence),
             }),
             self.span,
@@ -812,7 +812,7 @@ impl ser::SerializeMap for SerializeMap {
                 *self = match key {
                     MaybeTag::Tag(string) => SerializeMap::Tagged(
                         TaggedValue {
-                            tag: Tag::new(string),
+                            tag: Tag::from_name_verbatim(&string),
                             value: to_value(value)?,
                         },
                         span.clone(),
@@ -921,7 +921,7 @@ impl ser::SerializeStructVariant for SerializeStructVariant {
 
     fn end(self) -> Result<Value> {
         Ok(Value::tagged(Box::new(TaggedValue {
-            tag: Tag::new(self.tag),
+            tag: Tag::from_name_verbatim(self.tag),
             value: Value::mapping(self.mapping),
         })))
     }
