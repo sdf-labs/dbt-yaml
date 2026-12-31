@@ -145,7 +145,7 @@ where
     fn take_tag(&mut self) -> Option<String> {
         let state = mem::replace(&mut self.state, State::NothingInParticular);
         if let State::FoundTag(mut tag) = state {
-            if !tag.starts_with('!') {
+            if tag != "!" {
                 tag.insert(0, '!');
             }
             Some(tag)

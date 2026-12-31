@@ -236,6 +236,40 @@ fn test_tuple_variant() {
 }
 
 #[test]
+fn test_variant_name_with_leading_bang() {
+    #[derive(Serialize)]
+    enum Variant {
+        #[serde(rename = "!Newtype")]
+        Newtype(u8),
+        #[serde(rename = "!Tuple")]
+        Tuple(u8, u8),
+        #[serde(rename = "!Struct")]
+        Struct { x: u8 },
+    }
+
+    let thing = Variant::Newtype(1);
+    let yaml = indoc! {"
+        !%21Newtype 1
+    "};
+    test_as_value(&thing, yaml);
+
+    let thing = Variant::Tuple(1, 2);
+    let yaml = indoc! {"
+        !%21Tuple
+        - 1
+        - 2
+    "};
+    test_as_value(&thing, yaml);
+
+    let thing = Variant::Struct { x: 1 };
+    let yaml = indoc! {"
+        !%21Struct
+        x: 1
+    "};
+    test_as_value(&thing, yaml);
+}
+
+#[test]
 fn test_struct_variant() {
     #[derive(Serialize)]
     enum Variant {

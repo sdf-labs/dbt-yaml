@@ -91,6 +91,13 @@ impl Tag {
         assert!(!tag.is_empty(), "empty YAML tag is not allowed");
         Tag { string: tag }
     }
+
+    /// Make tag that retains any leading '!'s in `name`. Internal use only.
+    pub(crate) fn from_name_verbatim(name: &str) -> Self {
+        Tag {
+            string: format!("!{name}"),
+        }
+    }
 }
 
 impl Value {
@@ -364,7 +371,7 @@ impl Visitor<'_> for TagStringVisitor {
         if string.is_empty() {
             return Err(E::custom("empty YAML tag is not allowed"));
         }
-        Ok(Tag::new(string))
+        Ok(Tag::from_name_verbatim(&string))
     }
 }
 

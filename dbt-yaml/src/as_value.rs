@@ -1,7 +1,6 @@
 //! Serializing a value through any serializer as its `Value` would.
 
 use crate::probe::{self, is_tag, scalars, Analysis, Key, Plan, Shape, NONDETERMINISTIC};
-use crate::value::tagged::nobang;
 use serde::ser::{self, Error as _, Impossible, Serialize, SerializeMap, SerializeSeq, Serializer};
 use std::borrow::Cow;
 use std::fmt::{self, Display};
@@ -182,7 +181,7 @@ impl Serialize for Tag {
 
 impl Display for Tag {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        write!(formatter, "!{}", nobang(self.0))
+        write!(formatter, "!{}", self.0)
     }
 }
 
