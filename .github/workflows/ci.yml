@@ -118,6 +118,35 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
       - uses: dtolnay/install@cargo-fuzz
       - run: cargo fuzz check
+      - run: cargo fuzz check --features yaml_11
+
+  fuzz_run:
+    name: Fuzz ${{matrix.target}}${{matrix.features && format(' ({0})', matrix.features) || ''}}
+    needs: pre_ci
+    if: needs.pre_ci.outputs.continue
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [fuzz_from_slice, fuzz_diff_events, fuzz_roundtrip]
+        features: ['']
+        include:
+          - target: fuzz_roundtrip
+            features: yaml_11
+    timeout-minutes: 45
+    env:
+      FUZZ_SECONDS: ${{github.event_name == 'schedule' && 1800 || 120}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/install@cargo-fuzz
+      - run: cargo fuzz build --features "${{matrix.features}}" ${{matrix.target}}
+      - run: cargo fuzz run --features "${{matrix.features}}" ${{matrix.target}} -- -dict=fuzz/yaml.dict -max_total_time=$FUZZ_SECONDS -timeout=10
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{matrix.target}}${{matrix.features && format('-{0}', matrix.features) || ''}}-artifacts
+          path: fuzz/artifacts/${{matrix.target}}/
 
   outdated:
     name: Outdated
