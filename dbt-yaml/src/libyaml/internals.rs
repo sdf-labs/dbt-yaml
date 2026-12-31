@@ -1,5 +1,5 @@
-//! Not public API. This module gives the fuzz targets in `fuzz/` access to
-//! the events of the libyaml parser.
+//! Not public API. This module gives the fuzz targets in `fuzz/` and the
+//! benchmarks in `bench/` access to the events of the libyaml parser.
 
 #![allow(missing_docs)]
 
@@ -104,6 +104,21 @@ pub fn parse(input: Cow<[u8]>) -> Events {
                     error: Some(convert_error(&err)),
                 }
             }
+        }
+    }
+}
+
+/// Parses `input` to the end of the stream and returns the number of events.
+/// Unlike `parse`, this function does not copy the events into the types of
+/// this module. Thus a benchmark measures only the parser.
+pub fn count_events(input: Cow<[u8]>) -> Result<usize, Error> {
+    let mut parser = parser::Parser::new(input);
+    let mut count = 0;
+    loop {
+        let (event, _mark) = parser.next().map_err(|err| convert_error(&err))?;
+        count += 1;
+        if let parser::Event::StreamEnd = std::hint::black_box(event) {
+            return Ok(count);
         }
     }
 }

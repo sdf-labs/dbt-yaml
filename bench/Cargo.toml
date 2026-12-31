@@ -1,0 +1,31 @@
+[package]
+name = "dbt-yaml-bench"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+dbt-yaml = { path = "../dbt-yaml", features = ["__internals"] }
+indoc = "2"
+unsafe-libyaml = "0.2.11"
+saphyr = "0.0.12"
+saphyr-parser = "0.0.12"
+serde = "1"
+
+[dev-dependencies]
+criterion = "0.8"
+
+[lib]
+bench = false
+
+[[bench]]
+name = "parse"
+harness = false
+
+[profile.bench]
+# Realistic consumer settings; default bench profile already has opt-level=3
+# and debug assertions off. LTO off keeps build times sane and matches how
+# most downstream crates consume these parsers.
+lto = false
+
+[workspace]
