@@ -230,6 +230,87 @@ fn test_map_key_value() {
 }
 
 #[test]
+fn test_map_with_one_entry_map_key() {
+    let mut key = BTreeMap::new();
+    key.insert("a".to_owned(), "b".to_owned());
+    let mut thing = BTreeMap::new();
+    thing.insert(key, "c".to_owned());
+    let yaml = indoc! {"
+        ? a: b
+        : c
+    "};
+    test_serde(&thing, yaml);
+
+    let thing = vec![thing];
+    let yaml = indoc! {"
+        - ? a: b
+          : c
+    "};
+    test_serde(&thing, yaml);
+}
+
+#[test]
+fn test_map_with_nested_one_entry_map_keys() {
+    let mut innermost = BTreeMap::new();
+    innermost.insert("a".to_owned(), "b".to_owned());
+    let mut inner = BTreeMap::new();
+    inner.insert(innermost, "c".to_owned());
+    let mut thing = BTreeMap::new();
+    thing.insert(inner, "d".to_owned());
+    let yaml = indoc! {"
+        ? ? a: b
+          : c
+        : d
+    "};
+    test_serde(&thing, yaml);
+}
+
+#[test]
+fn test_map_with_variant_key() {
+    #[derive(Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Debug)]
+    enum Variant {
+        Newtype(u8),
+        Tuple(u8, u8),
+        Struct { x: u8 },
+    }
+
+    let mut thing = BTreeMap::new();
+    thing.insert(Variant::Newtype(1), 0);
+    let yaml = indoc! {"
+        !Newtype 1: 0
+    "};
+    test_serde(&thing, yaml);
+
+    let mut thing = BTreeMap::new();
+    thing.insert(Variant::Tuple(1, 2), 0);
+    let yaml = indoc! {"
+        ? !Tuple
+        - 1
+        - 2
+        : 0
+    "};
+    test_serde(&thing, yaml);
+
+    let mut thing = BTreeMap::new();
+    thing.insert(Variant::Struct { x: 1 }, 0);
+    let yaml = indoc! {"
+        ? !Struct
+          x: 1
+        : 0
+    "};
+    test_serde(&thing, yaml);
+}
+
+#[test]
+fn test_map_with_tagged_key() {
+    let thing: Value = dbt_yaml::from_str("!Tag key: value").unwrap();
+    let yaml = indoc! {"
+        !Tag key: value
+    "};
+    test_serde(&thing, yaml);
+}
+
+#[test]
 fn test_basic_struct() {
     #[derive(Serialize, Deserialize, PartialEq, Debug)]
     struct Basic {
