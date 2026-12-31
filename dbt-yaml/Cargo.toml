@@ -28,6 +28,8 @@ filename = []
 yaml_11 = []
 flatten_dunder = ["dbt-yaml_schemars_derive?/flatten_dunder"]
 schemars = ["dep:schemars", "dep:dbt-yaml_schemars_derive"]
+# Not public API. It gives the fuzz targets in `fuzz/` access to the libyaml events.
+__internals = []
 
 [dev-dependencies]
 anyhow = "1.0.79"

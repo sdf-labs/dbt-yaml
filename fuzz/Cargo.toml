@@ -10,11 +10,28 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-dbt-yaml = { path = "../dbt-yaml" }
+dbt-yaml = { path = "../dbt-yaml", features = ["__internals"] }
+# The reference parser for `fuzz_diff_events`.
+unsafe-libyaml = "0.2.11"
+
+[features]
+yaml_11 = ["dbt-yaml/yaml_11"]
 
 [[bin]]
 name = "fuzz_from_slice"
 path = "fuzz_targets/fuzz_from_slice.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_diff_events"
+path = "fuzz_targets/fuzz_diff_events.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_roundtrip"
+path = "fuzz_targets/fuzz_roundtrip.rs"
 test = false
 doc = false
 
