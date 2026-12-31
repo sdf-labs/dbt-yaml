@@ -7,12 +7,12 @@ use unsafe_libyaml as sys;
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 
 pub(crate) struct Error {
-    kind: sys::yaml_error_type_t,
-    problem: CStr<'static>,
-    problem_offset: u64,
-    problem_mark: Mark,
-    context: Option<CStr<'static>>,
-    context_mark: Mark,
+    pub(super) kind: sys::yaml_error_type_t,
+    pub(super) problem: CStr<'static>,
+    pub(super) problem_offset: u64,
+    pub(super) problem_mark: Mark,
+    pub(super) context: Option<CStr<'static>>,
+    pub(super) context_mark: Mark,
 }
 
 impl Error {

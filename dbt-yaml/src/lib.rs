@@ -241,6 +241,10 @@ pub(crate) fn is_flatten_key(_key: &[u8]) -> bool {
 
 pub use dbt_yaml_derive::UntaggedEnumDeserialize;
 
+#[cfg(feature = "__internals")]
+#[doc(hidden)]
+pub use crate::libyaml::internals as __internals;
+
 /// Private API for internally tagged unit variant deserialization.
 pub mod __private {
     /// Visitor for deserializing an internally tagged unit variant.

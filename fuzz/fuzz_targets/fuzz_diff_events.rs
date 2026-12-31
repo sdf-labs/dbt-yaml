@@ -1,0 +1,161 @@
+#![no_main]
+#![allow(clippy::unsafe_removed_from_name)]
+
+//! Differential test of the libyaml wrapper in dbt-yaml. For each input, the
+//! events and the error from the internal parser of dbt-yaml must be equal to
+//! the events and the error from the `unsafe-libyaml` crate.
+
+use dbt_yaml::__internals::{
+    self, CollectionStart, Error, ErrorKind, Event, Events, Mark, Scalar, ScalarStyle,
+};
+use libfuzzer_sys::fuzz_target;
+use std::borrow::Cow;
+use std::ffi::CStr;
+use std::mem::MaybeUninit;
+use std::slice;
+use unsafe_libyaml as sys;
+
+fuzz_target!(|data: &[u8]| {
+    if data.len() > 10240 {
+        return;
+    }
+
+    let expected = oracle(data);
+
+    let borrowed = __internals::parse(Cow::Borrowed(data));
+    assert_eq!(expected, borrowed, "borrowed input");
+
+    let owned = __internals::parse(Cow::Owned(data.to_vec()));
+    assert_eq!(without_repr(expected), owned, "owned input");
+});
+
+fn oracle(input: &[u8]) -> Events {
+    unsafe {
+        let mut parser = MaybeUninit::<sys::yaml_parser_t>::uninit();
+        let parser = parser.as_mut_ptr();
+        assert!(sys::yaml_parser_initialize(parser).ok);
+        sys::yaml_parser_set_encoding(parser, sys::YAML_UTF8_ENCODING);
+        sys::yaml_parser_set_input_string(parser, input.as_ptr(), input.len() as u64);
+        let events = drain(parser, input);
+        sys::yaml_parser_delete(parser);
+        events
+    }
+}
+
+unsafe fn drain(parser: *mut sys::yaml_parser_t, input: &[u8]) -> Events {
+    let mut events = Vec::new();
+    loop {
+        let mut event = MaybeUninit::<sys::yaml_event_t>::uninit();
+        let event = event.as_mut_ptr();
+        if unsafe { sys::yaml_parser_parse(parser, event) }.fail {
+            return Events {
+                events,
+                error: Some(unsafe { convert_error(&*parser) }),
+            };
+        }
+        let (converted, mark) = unsafe {
+            let converted = convert_event(&*event, input);
+            let mark = convert_mark((*event).start_mark);
+            sys::yaml_event_delete(event);
+            (converted, mark)
+        };
+        let end = converted == Event::StreamEnd;
+        events.push((converted, mark));
+        if end {
+            return Events {
+                events,
+                error: None,
+            };
+        }
+    }
+}
+
+unsafe fn convert_event(event: &sys::yaml_event_t, input: &[u8]) -> Event {
+    unsafe {
+        match event.type_ {
+            sys::YAML_STREAM_START_EVENT => Event::StreamStart,
+            sys::YAML_STREAM_END_EVENT => Event::StreamEnd,
+            sys::YAML_DOCUMENT_START_EVENT => Event::DocumentStart,
+            sys::YAML_DOCUMENT_END_EVENT => Event::DocumentEnd,
+            sys::YAML_ALIAS_EVENT => Event::Alias(cstr(event.data.alias.anchor).unwrap()),
+            sys::YAML_SCALAR_EVENT => {
+                let scalar = event.data.scalar;
+                Event::Scalar(Scalar {
+                    anchor: cstr(scalar.anchor),
+                    tag: cstr(scalar.tag),
+                    value: slice::from_raw_parts(scalar.value, scalar.length as usize).to_vec(),
+                    style: match scalar.style {
+                        sys::YAML_PLAIN_SCALAR_STYLE => ScalarStyle::Plain,
+                        sys::YAML_SINGLE_QUOTED_SCALAR_STYLE => ScalarStyle::SingleQuoted,
+                        sys::YAML_DOUBLE_QUOTED_SCALAR_STYLE => ScalarStyle::DoubleQuoted,
+                        sys::YAML_LITERAL_SCALAR_STYLE => ScalarStyle::Literal,
+                        sys::YAML_FOLDED_SCALAR_STYLE => ScalarStyle::Folded,
+                        style => panic!("unexpected scalar style {style:?}"),
+                    },
+                    repr: Some(
+                        input[event.start_mark.index as usize..event.end_mark.index as usize]
+                            .to_vec(),
+                    ),
+                })
+            }
+            sys::YAML_SEQUENCE_START_EVENT => Event::SequenceStart(CollectionStart {
+                anchor: cstr(event.data.sequence_start.anchor),
+                tag: cstr(event.data.sequence_start.tag),
+            }),
+            sys::YAML_SEQUENCE_END_EVENT => Event::SequenceEnd,
+            sys::YAML_MAPPING_START_EVENT => Event::MappingStart(CollectionStart {
+                anchor: cstr(event.data.mapping_start.anchor),
+                tag: cstr(event.data.mapping_start.tag),
+            }),
+            sys::YAML_MAPPING_END_EVENT => Event::MappingEnd,
+            other => panic!("unexpected event type {other:?}"),
+        }
+    }
+}
+
+unsafe fn convert_error(parser: &sys::yaml_parser_t) -> Error {
+    Error {
+        kind: match parser.error {
+            sys::YAML_NO_ERROR => ErrorKind::None,
+            sys::YAML_MEMORY_ERROR => ErrorKind::Memory,
+            sys::YAML_READER_ERROR => ErrorKind::Reader,
+            sys::YAML_SCANNER_ERROR => ErrorKind::Scanner,
+            sys::YAML_PARSER_ERROR => ErrorKind::Parser,
+            sys::YAML_COMPOSER_ERROR => ErrorKind::Composer,
+            sys::YAML_WRITER_ERROR => ErrorKind::Writer,
+            sys::YAML_EMITTER_ERROR => ErrorKind::Emitter,
+            other => panic!("unexpected error type {other:?}"),
+        },
+        problem: unsafe { cstr(parser.problem.cast()) }
+            .unwrap_or_else(|| b"libyaml parser failed but there is no error".to_vec()),
+        problem_offset: parser.problem_offset,
+        problem_mark: convert_mark(parser.problem_mark),
+        context: unsafe { cstr(parser.context.cast()) },
+        context_mark: convert_mark(parser.context_mark),
+    }
+}
+
+fn convert_mark(mark: sys::yaml_mark_t) -> Mark {
+    Mark {
+        index: mark.index,
+        line: mark.line,
+        column: mark.column,
+    }
+}
+
+unsafe fn cstr(ptr: *const u8) -> Option<Vec<u8>> {
+    if ptr.is_null() {
+        None
+    } else {
+        Some(unsafe { CStr::from_ptr(ptr.cast()) }.to_bytes().to_vec())
+    }
+}
+
+fn without_repr(mut events: Events) -> Events {
+    for (event, _mark) in &mut events.events {
+        if let Event::Scalar(scalar) = event {
+            scalar.repr = None;
+        }
+    }
+    events
+}
