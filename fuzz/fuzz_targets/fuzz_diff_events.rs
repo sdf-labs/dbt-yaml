@@ -29,7 +29,31 @@ fuzz_target!(|data: &[u8]| {
     assert_eq!(without_repr(expected), owned, "owned input");
 });
 
+/// Returns the events from `unsafe-libyaml`. Like the parser of dbt-yaml, the
+/// oracle does not give libyaml a byte order mark at the start of the input.
+/// Then it moves the positions after the mark.
 fn oracle(input: &[u8]) -> Events {
+    let bom_len = if input.starts_with(b"\xEF\xBB\xBF") {
+        3
+    } else {
+        0
+    };
+    let mut events = libyaml_events(&input[bom_len..]);
+    for (_event, mark) in &mut events.events {
+        mark.index += bom_len as u64;
+    }
+    if let Some(error) = &mut events.error {
+        if error.kind == ErrorKind::Reader {
+            error.problem_offset += bom_len as u64;
+        } else {
+            error.problem_mark.index += bom_len as u64;
+            error.context_mark.index += bom_len as u64;
+        }
+    }
+    events
+}
+
+fn libyaml_events(input: &[u8]) -> Events {
     unsafe {
         let mut parser = MaybeUninit::<sys::yaml_parser_t>::uninit();
         let parser = parser.as_mut_ptr();

@@ -1,6 +1,6 @@
 //! Regression tests for the libyaml reader and scanner at the edges of the
 //! input: characters that YAML does not allow, invalid UTF-8, byte order
-//! marks inside a document, and input that stops in the middle of a token.
+//! marks, and input that stops in the middle of a token.
 //! The expected results record the current behavior. If a change to the
 //! reader or the scanner changes a result, a test fails.
 
@@ -386,6 +386,66 @@ fn test_quoted_scalar_at_end_of_input() {
 fn test_block_scalar_at_end_of_input() {
     check("|", Ok("\"\"@1:1[0] end 2:1[1]"));
     check("|+\n  a\n\n", Ok("\"a\\n\\n\"@1:1[0] end 4:1[8]"));
+}
+
+/// A byte order mark at the start of the input is not part of the document.
+/// Byte indexes count it, but columns do not.
+#[test]
+fn test_byte_order_mark_at_start() {
+    check("\u{FEFF}", Ok("null@1:1[0] end 1:1[3]"));
+    check("\u{FEFF}a", Ok("\"a\"@1:1[0] end 2:1[4]"));
+    check(
+        "\u{FEFF}a: 1\nb: 2\n",
+        Ok("{\"a\"@1:1[3]: 1@1:4[6], \"b\"@2:1[8]: 2@2:4[11]}@1:1[0] end 3:1[13]"),
+    );
+    check(
+        "\u{FEFF}- a\n- b\n",
+        Ok("[\"a\"@1:3[5], \"b\"@2:3[9]]@1:1[0] end 3:1[11]"),
+    );
+    check(
+        "\u{FEFF}---\na: 1\nb: 2\n",
+        Ok("{\"a\"@2:1[7]: 1@2:4[10], \"b\"@3:1[12]: 2@3:4[15]}@1:1[0] end 4:1[17]"),
+    );
+    check(
+        "\u{FEFF}# c\na: 1\n",
+        Ok("{\"a\"@2:1[7]: 1@2:4[10]}@1:1[0] end 3:1[12]"),
+    );
+    check(
+        "\u{FEFF}{a: 1, b: 2}",
+        Ok("{\"a\"@1:2[4]: 1@1:5[7], \"b\"@1:8[10]: 2@1:11[13]}@1:1[0] end 2:1[15]"),
+    );
+
+    check(
+        "\u{FEFF}a: 'x",
+        Err("found unexpected end of stream at line 1 column 6, while scanning a quoted scalar at line 1 column 4"),
+    );
+    check(
+        "\u{FEFF}a: \x01",
+        Err("control characters are not allowed at position 6"),
+    );
+    check(
+        b"\xEF\xBB\xBFa: \xFF",
+        Err("invalid leading UTF-8 octet at position 6"),
+    );
+}
+
+/// libyaml skips a byte order mark at the start of a line, but it counts the
+/// mark as a column.
+#[test]
+fn test_second_byte_order_mark_at_start() {
+    check(
+        "\u{FEFF}\u{FEFF}a: 1\n",
+        Ok("{\"a\"@1:2[6]: 1@1:5[9]}@1:1[0] end 2:1[11]"),
+    );
+}
+
+#[test]
+fn test_incomplete_byte_order_mark() {
+    check(b"\xEF\xBB", Err("incomplete UTF-8 octet sequence"));
+    check(
+        b"\xEF\xBBa",
+        Err("invalid trailing UTF-8 octet at position 2"),
+    );
 }
 
 #[test]
