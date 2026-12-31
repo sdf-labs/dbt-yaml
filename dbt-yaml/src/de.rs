@@ -20,6 +20,15 @@ type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// A structure that deserializes YAML into Rust values.
 ///
+/// As an iterator, it yields one deserializer for each document.
+///
+/// ## Error behavior
+///
+/// If the input has an error, the iterator yields a deserializer that returns
+/// the error. After that, if the error was a syntax error or an I/O error, the
+/// iterator stops; if the error about an anchor, the iterator continues with
+/// the next document.
+///
 /// # Examples
 ///
 /// Deserializing a single document:
@@ -156,12 +165,7 @@ impl Iterator for Deserializer<'_> {
                     progress: Progress::Document(document),
                 });
             }
-            Progress::Document(_) => return None,
-            Progress::Fail(err) => {
-                return Some(Deserializer {
-                    progress: Progress::Fail(Arc::clone(err)),
-                });
-            }
+            Progress::Document(_) | Progress::Fail(_) => return None,
             _ => {}
         }
 

@@ -245,6 +245,82 @@ fn test_second_document_syntax_error() {
     let expected =
         "did not find expected node content at line 4 column 1, while parsing a block node";
     assert_eq!(expected, result.unwrap_err().to_string());
+
+    assert!(de.next().is_none());
+}
+
+#[test]
+fn test_no_documents_after_syntax_error() {
+    let yaml = indoc! {"
+        ---
+        0
+        ---
+        ]
+        ---
+        1
+    "};
+
+    // The limit stops the test if the iterator does not end.
+    let results: Vec<_> = Deserializer::from_str(yaml)
+        .take(3)
+        .map(|document| {
+            <usize as serde::Deserialize>::deserialize(document).map_err(|e| e.to_string())
+        })
+        .collect();
+    let expected =
+        "did not find expected node content at line 4 column 1, while parsing a block node";
+    assert_eq!(vec![Ok(0), Err(expected.to_owned())], results);
+}
+
+#[test]
+fn test_no_documents_after_io_error() {
+    struct FailingReader;
+
+    impl std::io::Read for FailingReader {
+        fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("cannot read"))
+        }
+    }
+
+    let mut de = Deserializer::from_reader(FailingReader);
+    let document = de.next().unwrap();
+    let result = <usize as serde::Deserialize>::deserialize(document);
+    assert_eq!("cannot read", result.unwrap_err().to_string());
+
+    assert!(de.next().is_none());
+}
+
+#[test]
+fn test_next_document_after_anchor_error() {
+    let unknown_anchor = indoc! {"
+        a: *x
+        b: 1
+        ---
+        c: 2
+    "};
+    let duplicate_anchor = indoc! {"
+        - &a 1
+        - &a 2
+        - 3
+        ---
+        c: 2
+    "};
+
+    for (yaml, expected) in [
+        (unknown_anchor, "unknown anchor at line 1 column 4"),
+        (
+            duplicate_anchor,
+            "found duplicate anchor (first occurrence at line 1 column 3) at line 2 column 3",
+        ),
+    ] {
+        // The limit stops the test if the iterator does not end.
+        let results: Vec<_> = Deserializer::from_str(yaml)
+            .take(3)
+            .map(|document| Value::deserialize(document).map_err(|e| e.to_string()))
+            .collect();
+        let next_document = dbt_yaml::from_str::<Value>("c: 2").unwrap();
+        assert_eq!(vec![Err(expected.to_owned()), Ok(next_document)], results);
+    }
 }
 
 #[test]
