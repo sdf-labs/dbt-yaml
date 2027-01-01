@@ -393,9 +393,34 @@ unsafe fn yaml_parser_increase_flow_level(parser: *mut yaml_parser_t) -> Success
         (*parser).error = YAML_MEMORY_ERROR;
         return FAIL;
     }
+    if yaml_parser_check_nest_level(
+        parser,
+        b"while increasing flow level\0" as *const u8 as *const libc::c_char,
+    )
+    .fail
+    {
+        return FAIL;
+    }
     let fresh7 = addr_of_mut!((*parser).flow_level);
     *fresh7 += 1;
     OK
+}
+
+unsafe fn yaml_parser_check_nest_level(
+    parser: *mut yaml_parser_t,
+    context: *const libc::c_char,
+) -> Success {
+    let indents_len = (*parser).indents.top.c_offset_from((*parser).indents.start);
+    if indents_len < ((*parser).max_nest_level - (*parser).flow_level) as isize {
+        return OK;
+    }
+    yaml_parser_set_scanner_error(
+        parser,
+        context,
+        (*parser).mark,
+        b"exceeded maximum nesting depth\0" as *const u8 as *const libc::c_char,
+    );
+    FAIL
 }
 
 unsafe fn yaml_parser_decrease_flow_level(parser: *mut yaml_parser_t) {
@@ -428,6 +453,14 @@ unsafe fn yaml_parser_roll_indent(
     }
     if ((*parser).indent as libc::c_long) < column {
         PUSH!((*parser).indents, (*parser).indent);
+        if yaml_parser_check_nest_level(
+            parser,
+            b"while increasing block level\0" as *const u8 as *const libc::c_char,
+        )
+        .fail
+        {
+            return FAIL;
+        }
         if column > ptrdiff_t::from(libc::c_int::MAX) {
             (*parser).error = YAML_MEMORY_ERROR;
             return FAIL;

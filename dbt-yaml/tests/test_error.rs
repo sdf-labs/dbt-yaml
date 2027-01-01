@@ -579,6 +579,14 @@ fn test_finite_recursion_arrays() {
     test_error::<S>(&yaml, expected);
 }
 
+#[test]
+fn test_nesting_limit() {
+    let yaml = "[".repeat(1_001) + &"]".repeat(1_001);
+    let expected =
+        "exceeded maximum nesting depth at line 1 column 1001, while increasing flow level";
+    test_error::<Value>(&yaml, expected);
+}
+
 #[cfg(not(miri))]
 #[test]
 fn test_billion_laughs() {

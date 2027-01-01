@@ -4,6 +4,10 @@
 //! Differential test of the libyaml wrapper in dbt-yaml. For each input, the
 //! events and the error from the internal parser of dbt-yaml must be equal to
 //! the events and the error from the `unsafe-libyaml` crate.
+//!
+//! dbt-yaml has the nesting limit of libyaml 0.2.6, and `unsafe-libyaml` is
+//! libyaml 0.2.5. If dbt-yaml stops at the nesting limit, its events must be
+//! the first events from `unsafe-libyaml`.
 
 use dbt_yaml::__internals::{
     self, CollectionStart, Error, ErrorKind, Event, Events, Mark, Scalar, ScalarStyle,
@@ -23,22 +27,39 @@ fuzz_target!(|data: &[u8]| {
     let expected = oracle(data);
 
     let borrowed = __internals::parse(Cow::Borrowed(data));
-    assert_eq!(expected, borrowed, "borrowed input");
+    assert_same(&expected, &borrowed, "borrowed input");
 
     let owned = __internals::parse(Cow::Owned(data.to_vec()));
-    assert_eq!(without_repr(expected), owned, "owned input");
+    assert_same(&without_repr(expected), &owned, "owned input");
 });
+
+fn assert_same(expected: &Events, actual: &Events, input: &str) {
+    let nesting_limit = actual
+        .error
+        .as_ref()
+        .is_some_and(|error| error.problem == b"exceeded maximum nesting depth");
+    if nesting_limit {
+        assert!(
+            expected.events.starts_with(&actual.events),
+            "{input}: the events before the nesting limit are different\n\
+             expected: {expected:#?}\nactual: {actual:#?}",
+        );
+    } else {
+        assert_eq!(expected, actual, "{input}");
+    }
+}
+
+fn without_bom(input: &[u8]) -> &[u8] {
+    input.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(input)
+}
 
 /// Returns the events from `unsafe-libyaml`. Like the parser of dbt-yaml, the
 /// oracle does not give libyaml a byte order mark at the start of the input.
 /// Then it moves the positions after the mark.
 fn oracle(input: &[u8]) -> Events {
-    let bom_len = if input.starts_with(b"\xEF\xBB\xBF") {
-        3
-    } else {
-        0
-    };
-    let mut events = libyaml_events(&input[bom_len..]);
+    let rest = without_bom(input);
+    let bom_len = input.len() - rest.len();
+    let mut events = libyaml_events(rest);
     for (_event, mark) in &mut events.events {
         mark.index += bom_len as u64;
     }

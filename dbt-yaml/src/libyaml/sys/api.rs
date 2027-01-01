@@ -18,6 +18,7 @@ use core::ptr::{self, addr_of_mut};
 const INPUT_RAW_BUFFER_SIZE: usize = 16384;
 const INPUT_BUFFER_SIZE: usize = INPUT_RAW_BUFFER_SIZE * 3;
 const OUTPUT_BUFFER_SIZE: usize = 16384;
+const MAX_NESTING_LEVEL: libc::c_int = 1000;
 
 pub(crate) unsafe fn yaml_malloc(size: size_t) -> *mut libc::c_void {
     malloc(size)
@@ -171,6 +172,7 @@ pub unsafe fn yaml_parser_initialize(parser: *mut yaml_parser_t) -> Success {
     BUFFER_INIT!((*parser).raw_buffer, INPUT_RAW_BUFFER_SIZE);
     BUFFER_INIT!((*parser).buffer, INPUT_BUFFER_SIZE);
     (*parser).encoding = YAML_UTF8_ENCODING;
+    (*parser).max_nest_level = MAX_NESTING_LEVEL;
     QUEUE_INIT!((*parser).tokens, yaml_token_t);
     STACK_INIT!((*parser).indents, libc::c_int);
     STACK_INIT!((*parser).simple_keys, yaml_simple_key_t);

@@ -699,6 +699,9 @@ pub struct yaml_parser_t {
     pub(crate) stream_end_produced: bool,
     /// The number of unclosed '[' and '{' indicators.
     pub(crate) flow_level: libc::c_int,
+    /// The maximum number of nested collections: the number of unclosed '['
+    /// and '{' indicators plus the number of indentation levels.
+    pub(crate) max_nest_level: libc::c_int,
     /// The tokens queue.
     pub(crate) tokens: yaml_queue_t<yaml_token_t>,
     /// The number of tokens fetched from the queue.
