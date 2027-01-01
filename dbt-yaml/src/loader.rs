@@ -71,6 +71,7 @@ impl<'input> Loader<'input> {
                 Ok((event, mark)) => (event, mark),
                 Err(err) => {
                     document.error = Some(Error::from(err).shared());
+                    self.parser = None;
                     return Some(document);
                 }
             };
@@ -97,6 +98,7 @@ impl<'input> Loader<'input> {
                     None => {
                         document.error =
                             Some(error::new(ErrorImpl::UnknownAnchor(mark.into())).shared());
+                        self.skip_rest_of_document();
                         return Some(document);
                     }
                 },
@@ -110,6 +112,7 @@ impl<'input> Loader<'input> {
                                 })
                                 .shared(),
                             );
+                            self.skip_rest_of_document();
                             return Some(document);
                         }
                         let id = anchors.len();
@@ -128,6 +131,7 @@ impl<'input> Loader<'input> {
                                 })
                                 .shared(),
                             );
+                            self.skip_rest_of_document();
                             return Some(document);
                         }
                         let id = anchors.len();
@@ -147,6 +151,7 @@ impl<'input> Loader<'input> {
                                 })
                                 .shared(),
                             );
+                            self.skip_rest_of_document();
                             return Some(document);
                         }
                         let id = anchors.len();
@@ -159,5 +164,19 @@ impl<'input> Loader<'input> {
             };
             document.events.push((event, mark));
         }
+    }
+
+    fn skip_rest_of_document(&mut self) {
+        let Some(parser) = &mut self.parser else {
+            return;
+        };
+        loop {
+            match parser.next() {
+                Ok((YamlEvent::DocumentEnd, _)) => return,
+                Ok((YamlEvent::StreamEnd, _)) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        self.parser = None;
     }
 }
