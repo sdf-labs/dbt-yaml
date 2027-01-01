@@ -1,11 +1,8 @@
-use super::externs::{memcmp, memmove};
+use super::externs::memmove;
 use super::ops::ForceAdd as _;
 use super::success::{Success, FAIL, OK};
 use super::yaml::{size_t, yaml_char_t};
-use super::{
-    libc, yaml_parser_t, PointerExt, YAML_ANY_ENCODING, YAML_READER_ERROR, YAML_UTF16BE_ENCODING,
-    YAML_UTF16LE_ENCODING, YAML_UTF8_ENCODING,
-};
+use super::{libc, yaml_parser_t, PointerExt, YAML_READER_ERROR};
 use core::ptr::addr_of_mut;
 
 unsafe fn yaml_parser_set_reader_error(
@@ -20,76 +17,6 @@ unsafe fn yaml_parser_set_reader_error(
     (*parser).problem_offset = offset;
     (*parser).problem_value = value;
     FAIL
-}
-
-const BOM_UTF8: *const libc::c_char = b"\xEF\xBB\xBF\0" as *const u8 as *const libc::c_char;
-const BOM_UTF16LE: *const libc::c_char = b"\xFF\xFE\0" as *const u8 as *const libc::c_char;
-const BOM_UTF16BE: *const libc::c_char = b"\xFE\xFF\0" as *const u8 as *const libc::c_char;
-
-unsafe fn yaml_parser_determine_encoding(parser: *mut yaml_parser_t) -> Success {
-    while !(*parser).eof
-        && ((*parser)
-            .raw_buffer
-            .last
-            .c_offset_from((*parser).raw_buffer.pointer) as libc::c_long)
-            < 3_i64
-    {
-        if yaml_parser_update_raw_buffer(parser).fail {
-            return FAIL;
-        }
-    }
-    if (*parser)
-        .raw_buffer
-        .last
-        .c_offset_from((*parser).raw_buffer.pointer) as libc::c_long
-        >= 2_i64
-        && memcmp(
-            (*parser).raw_buffer.pointer as *const libc::c_void,
-            BOM_UTF16LE as *const libc::c_void,
-            2_u64,
-        ) == 0
-    {
-        (*parser).encoding = YAML_UTF16LE_ENCODING;
-        let fresh1 = addr_of_mut!((*parser).raw_buffer.pointer);
-        *fresh1 = (*fresh1).wrapping_offset(2_isize);
-        let fresh2 = addr_of_mut!((*parser).offset);
-        *fresh2 = (*fresh2 as libc::c_ulong).force_add(2_u64) as size_t;
-    } else if (*parser)
-        .raw_buffer
-        .last
-        .c_offset_from((*parser).raw_buffer.pointer) as libc::c_long
-        >= 2_i64
-        && memcmp(
-            (*parser).raw_buffer.pointer as *const libc::c_void,
-            BOM_UTF16BE as *const libc::c_void,
-            2_u64,
-        ) == 0
-    {
-        (*parser).encoding = YAML_UTF16BE_ENCODING;
-        let fresh3 = addr_of_mut!((*parser).raw_buffer.pointer);
-        *fresh3 = (*fresh3).wrapping_offset(2_isize);
-        let fresh4 = addr_of_mut!((*parser).offset);
-        *fresh4 = (*fresh4 as libc::c_ulong).force_add(2_u64) as size_t;
-    } else if (*parser)
-        .raw_buffer
-        .last
-        .c_offset_from((*parser).raw_buffer.pointer) as libc::c_long
-        >= 3_i64
-        && memcmp(
-            (*parser).raw_buffer.pointer as *const libc::c_void,
-            BOM_UTF8 as *const libc::c_void,
-            3_u64,
-        ) == 0
-    {
-        (*parser).encoding = YAML_UTF8_ENCODING;
-        let fresh5 = addr_of_mut!((*parser).raw_buffer.pointer);
-        *fresh5 = (*fresh5).wrapping_offset(3_isize);
-        let fresh6 = addr_of_mut!((*parser).offset);
-        *fresh6 = (*fresh6 as libc::c_ulong).force_add(3_u64) as size_t;
-    } else {
-        (*parser).encoding = YAML_UTF8_ENCODING;
-    }
-    OK
 }
 
 unsafe fn yaml_parser_update_raw_buffer(parser: *mut yaml_parser_t) -> Success {
@@ -161,11 +88,6 @@ pub(crate) unsafe fn yaml_parser_update_buffer(
     if (*parser).unread >= length {
         return OK;
     }
-    if (*parser).encoding == YAML_ANY_ENCODING {
-        if yaml_parser_determine_encoding(parser).fail {
-            return FAIL;
-        }
-    }
     if (*parser).buffer.start < (*parser).buffer.pointer
         && (*parser).buffer.pointer < (*parser).buffer.last
     {
@@ -197,183 +119,91 @@ pub(crate) unsafe fn yaml_parser_update_buffer(
         first = false;
         while (*parser).raw_buffer.pointer != (*parser).raw_buffer.last {
             let mut value: libc::c_uint = 0;
-            let value2: libc::c_uint;
             let mut incomplete = false;
             let mut octet: libc::c_uchar;
             let mut width: libc::c_uint = 0;
-            let low: libc::c_int;
-            let high: libc::c_int;
             let mut k: size_t;
             let raw_unread: size_t = (*parser)
                 .raw_buffer
                 .last
                 .c_offset_from((*parser).raw_buffer.pointer)
                 as size_t;
-            match (*parser).encoding {
-                YAML_UTF8_ENCODING => {
-                    octet = *(*parser).raw_buffer.pointer;
-                    width = if octet & 0x80 == 0 {
-                        1
-                    } else if octet & 0xE0 == 0xC0 {
-                        2
-                    } else if octet & 0xF0 == 0xE0 {
-                        3
-                    } else if octet & 0xF8 == 0xF0 {
-                        4
-                    } else {
-                        0
-                    } as libc::c_uint;
-                    if width == 0 {
+            octet = *(*parser).raw_buffer.pointer;
+            width = if octet & 0x80 == 0 {
+                1
+            } else if octet & 0xE0 == 0xC0 {
+                2
+            } else if octet & 0xF0 == 0xE0 {
+                3
+            } else if octet & 0xF8 == 0xF0 {
+                4
+            } else {
+                0
+            } as libc::c_uint;
+            if width == 0 {
+                return yaml_parser_set_reader_error(
+                    parser,
+                    b"invalid leading UTF-8 octet\0" as *const u8 as *const libc::c_char,
+                    (*parser).offset,
+                    octet as libc::c_int,
+                );
+            }
+            if width as libc::c_ulong > raw_unread {
+                if (*parser).eof {
+                    return yaml_parser_set_reader_error(
+                        parser,
+                        b"incomplete UTF-8 octet sequence\0" as *const u8 as *const libc::c_char,
+                        (*parser).offset,
+                        -1,
+                    );
+                }
+                incomplete = true;
+            } else {
+                value = if octet & 0x80 == 0 {
+                    octet & 0x7F
+                } else if octet & 0xE0 == 0xC0 {
+                    octet & 0x1F
+                } else if octet & 0xF0 == 0xE0 {
+                    octet & 0xF
+                } else if octet & 0xF8 == 0xF0 {
+                    octet & 0x7
+                } else {
+                    0
+                } as libc::c_uint;
+                k = 1_u64;
+                while k < width as libc::c_ulong {
+                    octet = *(*parser).raw_buffer.pointer.wrapping_offset(k as isize);
+                    if octet & 0xC0 != 0x80 {
                         return yaml_parser_set_reader_error(
                             parser,
-                            b"invalid leading UTF-8 octet\0" as *const u8 as *const libc::c_char,
-                            (*parser).offset,
+                            b"invalid trailing UTF-8 octet\0" as *const u8 as *const libc::c_char,
+                            (*parser).offset.force_add(k),
                             octet as libc::c_int,
                         );
                     }
-                    if width as libc::c_ulong > raw_unread {
-                        if (*parser).eof {
-                            return yaml_parser_set_reader_error(
-                                parser,
-                                b"incomplete UTF-8 octet sequence\0" as *const u8
-                                    as *const libc::c_char,
-                                (*parser).offset,
-                                -1,
-                            );
-                        }
-                        incomplete = true;
-                    } else {
-                        value = if octet & 0x80 == 0 {
-                            octet & 0x7F
-                        } else if octet & 0xE0 == 0xC0 {
-                            octet & 0x1F
-                        } else if octet & 0xF0 == 0xE0 {
-                            octet & 0xF
-                        } else if octet & 0xF8 == 0xF0 {
-                            octet & 0x7
-                        } else {
-                            0
-                        } as libc::c_uint;
-                        k = 1_u64;
-                        while k < width as libc::c_ulong {
-                            octet = *(*parser).raw_buffer.pointer.wrapping_offset(k as isize);
-                            if octet & 0xC0 != 0x80 {
-                                return yaml_parser_set_reader_error(
-                                    parser,
-                                    b"invalid trailing UTF-8 octet\0" as *const u8
-                                        as *const libc::c_char,
-                                    (*parser).offset.force_add(k),
-                                    octet as libc::c_int,
-                                );
-                            }
-                            value = (value << 6).force_add((octet & 0x3F) as libc::c_uint);
-                            k = k.force_add(1);
-                        }
-                        if !(width == 1
-                            || width == 2 && value >= 0x80
-                            || width == 3 && value >= 0x800
-                            || width == 4 && value >= 0x10000)
-                        {
-                            return yaml_parser_set_reader_error(
-                                parser,
-                                b"invalid length of a UTF-8 sequence\0" as *const u8
-                                    as *const libc::c_char,
-                                (*parser).offset,
-                                -1,
-                            );
-                        }
-                        if value >= 0xD800 && value <= 0xDFFF || value > 0x10FFFF {
-                            return yaml_parser_set_reader_error(
-                                parser,
-                                b"invalid Unicode character\0" as *const u8 as *const libc::c_char,
-                                (*parser).offset,
-                                value as libc::c_int,
-                            );
-                        }
-                    }
+                    value = (value << 6).force_add((octet & 0x3F) as libc::c_uint);
+                    k = k.force_add(1);
                 }
-                YAML_UTF16LE_ENCODING | YAML_UTF16BE_ENCODING => {
-                    low = if (*parser).encoding == YAML_UTF16LE_ENCODING {
-                        0
-                    } else {
-                        1
-                    };
-                    high = if (*parser).encoding == YAML_UTF16LE_ENCODING {
-                        1
-                    } else {
-                        0
-                    };
-                    if raw_unread < 2_u64 {
-                        if (*parser).eof {
-                            return yaml_parser_set_reader_error(
-                                parser,
-                                b"incomplete UTF-16 character\0" as *const u8
-                                    as *const libc::c_char,
-                                (*parser).offset,
-                                -1,
-                            );
-                        }
-                        incomplete = true;
-                    } else {
-                        value = (*(*parser).raw_buffer.pointer.wrapping_offset(low as isize)
-                            as libc::c_int
-                            + ((*(*parser).raw_buffer.pointer.wrapping_offset(high as isize)
-                                as libc::c_int)
-                                << 8)) as libc::c_uint;
-                        if value & 0xFC00 == 0xDC00 {
-                            return yaml_parser_set_reader_error(
-                                parser,
-                                b"unexpected low surrogate area\0" as *const u8
-                                    as *const libc::c_char,
-                                (*parser).offset,
-                                value as libc::c_int,
-                            );
-                        }
-                        if value & 0xFC00 == 0xD800 {
-                            width = 4;
-                            if raw_unread < 4_u64 {
-                                if (*parser).eof {
-                                    return yaml_parser_set_reader_error(
-                                        parser,
-                                        b"incomplete UTF-16 surrogate pair\0" as *const u8
-                                            as *const libc::c_char,
-                                        (*parser).offset,
-                                        -1,
-                                    );
-                                }
-                                incomplete = true;
-                            } else {
-                                value2 = (*(*parser)
-                                    .raw_buffer
-                                    .pointer
-                                    .wrapping_offset((low + 2) as isize)
-                                    as libc::c_int
-                                    + ((*(*parser)
-                                        .raw_buffer
-                                        .pointer
-                                        .wrapping_offset((high + 2) as isize)
-                                        as libc::c_int)
-                                        << 8))
-                                    as libc::c_uint;
-                                if value2 & 0xFC00 != 0xDC00 {
-                                    return yaml_parser_set_reader_error(
-                                        parser,
-                                        b"expected low surrogate area\0" as *const u8
-                                            as *const libc::c_char,
-                                        (*parser).offset.force_add(2_u64),
-                                        value2 as libc::c_int,
-                                    );
-                                }
-                                value = 0x10000_u32
-                                    .force_add((value & 0x3FF) << 10)
-                                    .force_add(value2 & 0x3FF);
-                            }
-                        } else {
-                            width = 2;
-                        }
-                    }
+                if !(width == 1
+                    || width == 2 && value >= 0x80
+                    || width == 3 && value >= 0x800
+                    || width == 4 && value >= 0x10000)
+                {
+                    return yaml_parser_set_reader_error(
+                        parser,
+                        b"invalid length of a UTF-8 sequence\0" as *const u8 as *const libc::c_char,
+                        (*parser).offset,
+                        -1,
+                    );
                 }
-                _ => {}
+                if value >= 0xD800 && value <= 0xDFFF || value > 0x10FFFF {
+                    return yaml_parser_set_reader_error(
+                        parser,
+                        b"invalid Unicode character\0" as *const u8 as *const libc::c_char,
+                        (*parser).offset,
+                        value as libc::c_int,
+                    );
+                }
             }
             if incomplete {
                 break;

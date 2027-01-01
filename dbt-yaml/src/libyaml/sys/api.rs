@@ -1,26 +1,23 @@
 use super::externs::{free, malloc, memcpy, memmove, memset, realloc, strdup, strlen};
 use super::ops::{ForceAdd as _, ForceMul as _};
 use super::success::{Success, FAIL, OK};
-use super::yaml::{size_t, yaml_char_t};
+use super::yaml::{size_t, yaml_char_t, YAML_UTF8_ENCODING};
 use super::{
-    libc, yaml_break_t, yaml_document_t, yaml_emitter_state_t, yaml_emitter_t, yaml_encoding_t,
-    yaml_event_t, yaml_mapping_style_t, yaml_mark_t, yaml_node_item_t, yaml_node_pair_t,
-    yaml_node_t, yaml_parser_state_t, yaml_parser_t, yaml_read_handler_t, yaml_scalar_style_t,
+    libc, yaml_emitter_state_t, yaml_emitter_t, yaml_encoding_t, yaml_event_t,
+    yaml_mapping_style_t, yaml_mark_t, yaml_parser_state_t, yaml_parser_t, yaml_scalar_style_t,
     yaml_sequence_style_t, yaml_simple_key_t, yaml_tag_directive_t, yaml_token_t,
     yaml_version_directive_t, yaml_write_handler_t, PointerExt, YAML_ALIAS_EVENT, YAML_ALIAS_TOKEN,
-    YAML_ANCHOR_TOKEN, YAML_ANY_ENCODING, YAML_DOCUMENT_END_EVENT, YAML_DOCUMENT_START_EVENT,
-    YAML_MAPPING_END_EVENT, YAML_MAPPING_NODE, YAML_MAPPING_START_EVENT, YAML_SCALAR_EVENT,
-    YAML_SCALAR_NODE, YAML_SCALAR_TOKEN, YAML_SEQUENCE_END_EVENT, YAML_SEQUENCE_NODE,
+    YAML_ANCHOR_TOKEN, YAML_DOCUMENT_END_EVENT, YAML_DOCUMENT_START_EVENT, YAML_MAPPING_END_EVENT,
+    YAML_MAPPING_START_EVENT, YAML_SCALAR_EVENT, YAML_SCALAR_TOKEN, YAML_SEQUENCE_END_EVENT,
     YAML_SEQUENCE_START_EVENT, YAML_STREAM_END_EVENT, YAML_STREAM_START_EVENT,
     YAML_TAG_DIRECTIVE_TOKEN, YAML_TAG_TOKEN,
 };
-use core::mem::{size_of, MaybeUninit};
+use core::mem::size_of;
 use core::ptr::{self, addr_of_mut};
 
 const INPUT_RAW_BUFFER_SIZE: usize = 16384;
 const INPUT_BUFFER_SIZE: usize = INPUT_RAW_BUFFER_SIZE * 3;
 const OUTPUT_BUFFER_SIZE: usize = 16384;
-const OUTPUT_RAW_BUFFER_SIZE: usize = OUTPUT_BUFFER_SIZE * 2 + 2;
 
 pub(crate) unsafe fn yaml_malloc(size: size_t) -> *mut libc::c_void {
     malloc(size)
@@ -173,6 +170,7 @@ pub unsafe fn yaml_parser_initialize(parser: *mut yaml_parser_t) -> Success {
     );
     BUFFER_INIT!((*parser).raw_buffer, INPUT_RAW_BUFFER_SIZE);
     BUFFER_INIT!((*parser).buffer, INPUT_BUFFER_SIZE);
+    (*parser).encoding = YAML_UTF8_ENCODING;
     QUEUE_INIT!((*parser).tokens, yaml_token_t);
     STACK_INIT!((*parser).indents, libc::c_int);
     STACK_INIT!((*parser).simple_keys, yaml_simple_key_t);
@@ -271,27 +269,6 @@ pub unsafe fn yaml_parser_set_input_string(
     *fresh85 = input.wrapping_offset(size as isize);
 }
 
-/// Set a generic input handler.
-pub unsafe fn yaml_parser_set_input(
-    parser: *mut yaml_parser_t,
-    handler: yaml_read_handler_t,
-    data: *mut libc::c_void,
-) {
-    __assert!(!parser.is_null());
-    __assert!(((*parser).read_handler).is_none());
-    let fresh89 = addr_of_mut!((*parser).read_handler);
-    *fresh89 = Some(handler);
-    let fresh90 = addr_of_mut!((*parser).read_handler_data);
-    *fresh90 = data;
-}
-
-/// Set the source encoding.
-pub unsafe fn yaml_parser_set_encoding(parser: *mut yaml_parser_t, encoding: yaml_encoding_t) {
-    __assert!(!parser.is_null());
-    __assert!((*parser).encoding == YAML_ANY_ENCODING);
-    (*parser).encoding = encoding;
-}
-
 /// Initialize an emitter.
 ///
 /// This function creates a new emitter object. An application is responsible
@@ -304,7 +281,6 @@ pub unsafe fn yaml_emitter_initialize(emitter: *mut yaml_emitter_t) -> Success {
         size_of::<yaml_emitter_t>() as libc::c_ulong,
     );
     BUFFER_INIT!((*emitter).buffer, OUTPUT_BUFFER_SIZE);
-    BUFFER_INIT!((*emitter).raw_buffer, OUTPUT_RAW_BUFFER_SIZE);
     STACK_INIT!((*emitter).states, yaml_emitter_state_t);
     QUEUE_INIT!((*emitter).events, yaml_event_t);
     STACK_INIT!((*emitter).indents, libc::c_int);
@@ -316,7 +292,6 @@ pub unsafe fn yaml_emitter_initialize(emitter: *mut yaml_emitter_t) -> Success {
 pub unsafe fn yaml_emitter_delete(emitter: *mut yaml_emitter_t) {
     __assert!(!emitter.is_null());
     BUFFER_DEL!((*emitter).buffer);
-    BUFFER_DEL!((*emitter).raw_buffer);
     STACK_DEL!((*emitter).states);
     while !QUEUE_EMPTY!((*emitter).events) {
         yaml_event_delete(addr_of_mut!(DEQUEUE!((*emitter).events)));
@@ -329,87 +304,11 @@ pub unsafe fn yaml_emitter_delete(emitter: *mut yaml_emitter_t) {
         yaml_free(tag_directive.prefix as *mut libc::c_void);
     }
     STACK_DEL!((*emitter).tag_directives);
-    yaml_free((*emitter).anchors as *mut libc::c_void);
     memset(
         emitter as *mut libc::c_void,
         0,
         size_of::<yaml_emitter_t>() as libc::c_ulong,
     );
-}
-
-unsafe fn yaml_string_write_handler(
-    data: *mut libc::c_void,
-    buffer: *mut libc::c_uchar,
-    size: size_t,
-) -> libc::c_int {
-    let emitter: *mut yaml_emitter_t = data as *mut yaml_emitter_t;
-    if (*emitter)
-        .output
-        .string
-        .size
-        .wrapping_sub(*(*emitter).output.string.size_written)
-        < size
-    {
-        memcpy(
-            (*emitter)
-                .output
-                .string
-                .buffer
-                .wrapping_offset(*(*emitter).output.string.size_written as isize)
-                as *mut libc::c_void,
-            buffer as *const libc::c_void,
-            (*emitter)
-                .output
-                .string
-                .size
-                .wrapping_sub(*(*emitter).output.string.size_written),
-        );
-        *(*emitter).output.string.size_written = (*emitter).output.string.size;
-        return 0;
-    }
-    memcpy(
-        (*emitter)
-            .output
-            .string
-            .buffer
-            .wrapping_offset(*(*emitter).output.string.size_written as isize)
-            as *mut libc::c_void,
-        buffer as *const libc::c_void,
-        size,
-    );
-    let fresh153 = addr_of_mut!((*(*emitter).output.string.size_written));
-    *fresh153 = (*fresh153 as libc::c_ulong).force_add(size) as size_t;
-    1
-}
-
-/// Set a string output.
-///
-/// The emitter will write the output characters to the `output` buffer of the
-/// size `size`. The emitter will set `size_written` to the number of written
-/// bytes. If the buffer is smaller than required, the emitter produces the
-/// YAML_WRITE_ERROR error.
-pub unsafe fn yaml_emitter_set_output_string(
-    emitter: *mut yaml_emitter_t,
-    output: *mut libc::c_uchar,
-    size: size_t,
-    size_written: *mut size_t,
-) {
-    __assert!(!emitter.is_null());
-    __assert!(((*emitter).write_handler).is_none());
-    __assert!(!output.is_null());
-    let fresh154 = addr_of_mut!((*emitter).write_handler);
-    *fresh154 = Some(
-        yaml_string_write_handler
-            as unsafe fn(*mut libc::c_void, *mut libc::c_uchar, size_t) -> libc::c_int,
-    );
-    let fresh155 = addr_of_mut!((*emitter).write_handler_data);
-    *fresh155 = emitter as *mut libc::c_void;
-    let fresh156 = addr_of_mut!((*emitter).output.string.buffer);
-    *fresh156 = output;
-    (*emitter).output.string.size = size;
-    let fresh157 = addr_of_mut!((*emitter).output.string.size_written);
-    *fresh157 = size_written;
-    *size_written = 0_u64;
 }
 
 /// Set a generic output handler.
@@ -426,26 +325,6 @@ pub unsafe fn yaml_emitter_set_output(
     *fresh162 = data;
 }
 
-/// Set the output encoding.
-pub unsafe fn yaml_emitter_set_encoding(emitter: *mut yaml_emitter_t, encoding: yaml_encoding_t) {
-    __assert!(!emitter.is_null());
-    __assert!((*emitter).encoding == YAML_ANY_ENCODING);
-    (*emitter).encoding = encoding;
-}
-
-/// Set if the output should be in the "canonical" format as in the YAML
-/// specification.
-pub unsafe fn yaml_emitter_set_canonical(emitter: *mut yaml_emitter_t, canonical: bool) {
-    __assert!(!emitter.is_null());
-    (*emitter).canonical = canonical;
-}
-
-/// Set the indentation increment.
-pub unsafe fn yaml_emitter_set_indent(emitter: *mut yaml_emitter_t, indent: libc::c_int) {
-    __assert!(!emitter.is_null());
-    (*emitter).best_indent = if 1 < indent && indent < 10 { indent } else { 2 };
-}
-
 /// Set the preferred line width. -1 means unlimited.
 pub unsafe fn yaml_emitter_set_width(emitter: *mut yaml_emitter_t, width: libc::c_int) {
     __assert!(!emitter.is_null());
@@ -456,12 +335,6 @@ pub unsafe fn yaml_emitter_set_width(emitter: *mut yaml_emitter_t, width: libc::
 pub unsafe fn yaml_emitter_set_unicode(emitter: *mut yaml_emitter_t, unicode: bool) {
     __assert!(!emitter.is_null());
     (*emitter).unicode = unicode;
-}
-
-/// Set the preferred line break.
-pub unsafe fn yaml_emitter_set_break(emitter: *mut yaml_emitter_t, line_break: yaml_break_t) {
-    __assert!(!emitter.is_null());
-    (*emitter).line_break = line_break;
 }
 
 /// Free any memory allocated for a token object.
@@ -733,38 +606,6 @@ pub unsafe fn yaml_document_end_event_initialize(
     (*event).start_mark = mark;
     (*event).end_mark = mark;
     (*event).data.document_end.implicit = implicit;
-    OK
-}
-
-/// Create an ALIAS event.
-pub unsafe fn yaml_alias_event_initialize(
-    event: *mut yaml_event_t,
-    anchor: *const yaml_char_t,
-) -> Success {
-    let mark = yaml_mark_t {
-        index: 0_u64,
-        line: 0_u64,
-        column: 0_u64,
-    };
-    __assert!(!event.is_null());
-    __assert!(!anchor.is_null());
-    if yaml_check_utf8(anchor, strlen(anchor as *mut libc::c_char)).fail {
-        return FAIL;
-    }
-    let anchor_copy: *mut yaml_char_t = yaml_strdup(anchor);
-    if anchor_copy.is_null() {
-        return FAIL;
-    }
-    memset(
-        event as *mut libc::c_void,
-        0,
-        size_of::<yaml_event_t>() as libc::c_ulong,
-    );
-    (*event).type_ = YAML_ALIAS_EVENT;
-    (*event).start_mark = mark;
-    (*event).end_mark = mark;
-    let fresh167 = addr_of_mut!((*event).data.alias.anchor);
-    *fresh167 = anchor_copy;
     OK
 }
 
@@ -1090,460 +931,4 @@ pub unsafe fn yaml_event_delete(event: *mut yaml_event_t) {
         0,
         size_of::<yaml_event_t>() as libc::c_ulong,
     );
-}
-
-/// Create a YAML document.
-pub unsafe fn yaml_document_initialize(
-    document: *mut yaml_document_t,
-    version_directive: *mut yaml_version_directive_t,
-    tag_directives_start: *mut yaml_tag_directive_t,
-    tag_directives_end: *mut yaml_tag_directive_t,
-    start_implicit: bool,
-    end_implicit: bool,
-) -> Success {
-    let current_block: u64;
-    struct Nodes {
-        start: *mut yaml_node_t,
-        end: *mut yaml_node_t,
-        top: *mut yaml_node_t,
-    }
-    let mut nodes = Nodes {
-        start: ptr::null_mut::<yaml_node_t>(),
-        end: ptr::null_mut::<yaml_node_t>(),
-        top: ptr::null_mut::<yaml_node_t>(),
-    };
-    let mut version_directive_copy: *mut yaml_version_directive_t =
-        ptr::null_mut::<yaml_version_directive_t>();
-    struct TagDirectivesCopy {
-        start: *mut yaml_tag_directive_t,
-        end: *mut yaml_tag_directive_t,
-        top: *mut yaml_tag_directive_t,
-    }
-    let mut tag_directives_copy = TagDirectivesCopy {
-        start: ptr::null_mut::<yaml_tag_directive_t>(),
-        end: ptr::null_mut::<yaml_tag_directive_t>(),
-        top: ptr::null_mut::<yaml_tag_directive_t>(),
-    };
-    let mut value = yaml_tag_directive_t {
-        handle: ptr::null_mut::<yaml_char_t>(),
-        prefix: ptr::null_mut::<yaml_char_t>(),
-    };
-    let mark = yaml_mark_t {
-        index: 0_u64,
-        line: 0_u64,
-        column: 0_u64,
-    };
-    __assert!(!document.is_null());
-    __assert!(
-        !tag_directives_start.is_null() && !tag_directives_end.is_null()
-            || tag_directives_start == tag_directives_end
-    );
-    STACK_INIT!(nodes, yaml_node_t);
-    if !version_directive.is_null() {
-        version_directive_copy = yaml_malloc(size_of::<yaml_version_directive_t>() as libc::c_ulong)
-            as *mut yaml_version_directive_t;
-        (*version_directive_copy).major = (*version_directive).major;
-        (*version_directive_copy).minor = (*version_directive).minor;
-    }
-    if tag_directives_start != tag_directives_end {
-        let mut tag_directive: *mut yaml_tag_directive_t;
-        STACK_INIT!(tag_directives_copy, yaml_tag_directive_t);
-        tag_directive = tag_directives_start;
-        loop {
-            if !(tag_directive != tag_directives_end) {
-                current_block = 14818589718467733107;
-                break;
-            }
-            __assert!(!((*tag_directive).handle).is_null());
-            __assert!(!((*tag_directive).prefix).is_null());
-            if yaml_check_utf8(
-                (*tag_directive).handle,
-                strlen((*tag_directive).handle as *mut libc::c_char),
-            )
-            .fail
-            {
-                current_block = 8142820162064489797;
-                break;
-            }
-            if yaml_check_utf8(
-                (*tag_directive).prefix,
-                strlen((*tag_directive).prefix as *mut libc::c_char),
-            )
-            .fail
-            {
-                current_block = 8142820162064489797;
-                break;
-            }
-            value.handle = yaml_strdup((*tag_directive).handle);
-            value.prefix = yaml_strdup((*tag_directive).prefix);
-            if value.handle.is_null() || value.prefix.is_null() {
-                current_block = 8142820162064489797;
-                break;
-            }
-            PUSH!(tag_directives_copy, value);
-            value.handle = ptr::null_mut::<yaml_char_t>();
-            value.prefix = ptr::null_mut::<yaml_char_t>();
-            tag_directive = tag_directive.wrapping_offset(1);
-        }
-    } else {
-        current_block = 14818589718467733107;
-    }
-    if current_block != 8142820162064489797 {
-        memset(
-            document as *mut libc::c_void,
-            0,
-            size_of::<yaml_document_t>() as libc::c_ulong,
-        );
-        let fresh176 = addr_of_mut!((*document).nodes.start);
-        *fresh176 = nodes.start;
-        let fresh177 = addr_of_mut!((*document).nodes.end);
-        *fresh177 = nodes.end;
-        let fresh178 = addr_of_mut!((*document).nodes.top);
-        *fresh178 = nodes.start;
-        let fresh179 = addr_of_mut!((*document).version_directive);
-        *fresh179 = version_directive_copy;
-        let fresh180 = addr_of_mut!((*document).tag_directives.start);
-        *fresh180 = tag_directives_copy.start;
-        let fresh181 = addr_of_mut!((*document).tag_directives.end);
-        *fresh181 = tag_directives_copy.top;
-        (*document).start_implicit = start_implicit;
-        (*document).end_implicit = end_implicit;
-        (*document).start_mark = mark;
-        (*document).end_mark = mark;
-        return OK;
-    }
-    STACK_DEL!(nodes);
-    yaml_free(version_directive_copy as *mut libc::c_void);
-    while !STACK_EMPTY!(tag_directives_copy) {
-        let value = POP!(tag_directives_copy);
-        yaml_free(value.handle as *mut libc::c_void);
-        yaml_free(value.prefix as *mut libc::c_void);
-    }
-    STACK_DEL!(tag_directives_copy);
-    yaml_free(value.handle as *mut libc::c_void);
-    yaml_free(value.prefix as *mut libc::c_void);
-    FAIL
-}
-
-/// Delete a YAML document and all its nodes.
-pub unsafe fn yaml_document_delete(document: *mut yaml_document_t) {
-    let mut tag_directive: *mut yaml_tag_directive_t;
-    __assert!(!document.is_null());
-    while !STACK_EMPTY!((*document).nodes) {
-        let mut node = POP!((*document).nodes);
-        yaml_free(node.tag as *mut libc::c_void);
-        match node.type_ {
-            YAML_SCALAR_NODE => {
-                yaml_free(node.data.scalar.value as *mut libc::c_void);
-            }
-            YAML_SEQUENCE_NODE => {
-                STACK_DEL!(node.data.sequence.items);
-            }
-            YAML_MAPPING_NODE => {
-                STACK_DEL!(node.data.mapping.pairs);
-            }
-            _ => {
-                __assert!(false);
-            }
-        }
-    }
-    STACK_DEL!((*document).nodes);
-    yaml_free((*document).version_directive as *mut libc::c_void);
-    tag_directive = (*document).tag_directives.start;
-    while tag_directive != (*document).tag_directives.end {
-        yaml_free((*tag_directive).handle as *mut libc::c_void);
-        yaml_free((*tag_directive).prefix as *mut libc::c_void);
-        tag_directive = tag_directive.wrapping_offset(1);
-    }
-    yaml_free((*document).tag_directives.start as *mut libc::c_void);
-    memset(
-        document as *mut libc::c_void,
-        0,
-        size_of::<yaml_document_t>() as libc::c_ulong,
-    );
-}
-
-/// Get a node of a YAML document.
-///
-/// The pointer returned by this function is valid until any of the functions
-/// modifying the documents are called.
-///
-/// Returns the node objct or NULL if `node_id` is out of range.
-pub unsafe fn yaml_document_get_node(
-    document: *mut yaml_document_t,
-    index: libc::c_int,
-) -> *mut yaml_node_t {
-    __assert!(!document.is_null());
-    if index > 0 && (*document).nodes.start.wrapping_offset(index as isize) <= (*document).nodes.top
-    {
-        return (*document)
-            .nodes
-            .start
-            .wrapping_offset(index as isize)
-            .wrapping_offset(-1_isize);
-    }
-    ptr::null_mut::<yaml_node_t>()
-}
-
-/// Get the root of a YAML document node.
-///
-/// The root object is the first object added to the document.
-///
-/// The pointer returned by this function is valid until any of the functions
-/// modifying the documents are called.
-///
-/// An empty document produced by the parser signifies the end of a YAML stream.
-///
-/// Returns the node object or NULL if the document is empty.
-pub unsafe fn yaml_document_get_root_node(document: *mut yaml_document_t) -> *mut yaml_node_t {
-    __assert!(!document.is_null());
-    if (*document).nodes.top != (*document).nodes.start {
-        return (*document).nodes.start;
-    }
-    ptr::null_mut::<yaml_node_t>()
-}
-
-/// Create a SCALAR node and attach it to the document.
-///
-/// The `style` argument may be ignored by the emitter.
-///
-/// Returns the node id or 0 on error.
-#[must_use]
-pub unsafe fn yaml_document_add_scalar(
-    document: *mut yaml_document_t,
-    mut tag: *const yaml_char_t,
-    value: *const yaml_char_t,
-    mut length: libc::c_int,
-    style: yaml_scalar_style_t,
-) -> libc::c_int {
-    let mark = yaml_mark_t {
-        index: 0_u64,
-        line: 0_u64,
-        column: 0_u64,
-    };
-    let mut tag_copy: *mut yaml_char_t = ptr::null_mut::<yaml_char_t>();
-    let mut value_copy: *mut yaml_char_t = ptr::null_mut::<yaml_char_t>();
-    let mut node = MaybeUninit::<yaml_node_t>::uninit();
-    let node = node.as_mut_ptr();
-    __assert!(!document.is_null());
-    __assert!(!value.is_null());
-    if tag.is_null() {
-        tag = b"tag:yaml.org,2002:str\0" as *const u8 as *const libc::c_char as *mut yaml_char_t;
-    }
-    if yaml_check_utf8(tag, strlen(tag as *mut libc::c_char)).ok {
-        tag_copy = yaml_strdup(tag);
-        if !tag_copy.is_null() {
-            if length < 0 {
-                length = strlen(value as *mut libc::c_char) as libc::c_int;
-            }
-            if yaml_check_utf8(value, length as size_t).ok {
-                value_copy = yaml_malloc(length.force_add(1) as size_t) as *mut yaml_char_t;
-                memcpy(
-                    value_copy as *mut libc::c_void,
-                    value as *const libc::c_void,
-                    length as libc::c_ulong,
-                );
-                *value_copy.wrapping_offset(length as isize) = b'\0';
-                memset(
-                    node as *mut libc::c_void,
-                    0,
-                    size_of::<yaml_node_t>() as libc::c_ulong,
-                );
-                (*node).type_ = YAML_SCALAR_NODE;
-                (*node).tag = tag_copy;
-                (*node).start_mark = mark;
-                (*node).end_mark = mark;
-                (*node).data.scalar.value = value_copy;
-                (*node).data.scalar.length = length as size_t;
-                (*node).data.scalar.style = style;
-                PUSH!((*document).nodes, *node);
-                return (*document).nodes.top.c_offset_from((*document).nodes.start) as libc::c_int;
-            }
-        }
-    }
-    yaml_free(tag_copy as *mut libc::c_void);
-    yaml_free(value_copy as *mut libc::c_void);
-    0
-}
-
-/// Create a SEQUENCE node and attach it to the document.
-///
-/// The `style` argument may be ignored by the emitter.
-///
-/// Returns the node id or 0 on error.
-#[must_use]
-pub unsafe fn yaml_document_add_sequence(
-    document: *mut yaml_document_t,
-    mut tag: *const yaml_char_t,
-    style: yaml_sequence_style_t,
-) -> libc::c_int {
-    let mark = yaml_mark_t {
-        index: 0_u64,
-        line: 0_u64,
-        column: 0_u64,
-    };
-    let mut tag_copy: *mut yaml_char_t = ptr::null_mut::<yaml_char_t>();
-    struct Items {
-        start: *mut yaml_node_item_t,
-        end: *mut yaml_node_item_t,
-        top: *mut yaml_node_item_t,
-    }
-    let mut items = Items {
-        start: ptr::null_mut::<yaml_node_item_t>(),
-        end: ptr::null_mut::<yaml_node_item_t>(),
-        top: ptr::null_mut::<yaml_node_item_t>(),
-    };
-    let mut node = MaybeUninit::<yaml_node_t>::uninit();
-    let node = node.as_mut_ptr();
-    __assert!(!document.is_null());
-    if tag.is_null() {
-        tag = b"tag:yaml.org,2002:seq\0" as *const u8 as *const libc::c_char as *mut yaml_char_t;
-    }
-    if yaml_check_utf8(tag, strlen(tag as *mut libc::c_char)).ok {
-        tag_copy = yaml_strdup(tag);
-        if !tag_copy.is_null() {
-            STACK_INIT!(items, yaml_node_item_t);
-            memset(
-                node as *mut libc::c_void,
-                0,
-                size_of::<yaml_node_t>() as libc::c_ulong,
-            );
-            (*node).type_ = YAML_SEQUENCE_NODE;
-            (*node).tag = tag_copy;
-            (*node).start_mark = mark;
-            (*node).end_mark = mark;
-            (*node).data.sequence.items.start = items.start;
-            (*node).data.sequence.items.end = items.end;
-            (*node).data.sequence.items.top = items.start;
-            (*node).data.sequence.style = style;
-            PUSH!((*document).nodes, *node);
-            return (*document).nodes.top.c_offset_from((*document).nodes.start) as libc::c_int;
-        }
-    }
-    STACK_DEL!(items);
-    yaml_free(tag_copy as *mut libc::c_void);
-    0
-}
-
-/// Create a MAPPING node and attach it to the document.
-///
-/// The `style` argument may be ignored by the emitter.
-///
-/// Returns the node id or 0 on error.
-#[must_use]
-pub unsafe fn yaml_document_add_mapping(
-    document: *mut yaml_document_t,
-    mut tag: *const yaml_char_t,
-    style: yaml_mapping_style_t,
-) -> libc::c_int {
-    let mark = yaml_mark_t {
-        index: 0_u64,
-        line: 0_u64,
-        column: 0_u64,
-    };
-    let mut tag_copy: *mut yaml_char_t = ptr::null_mut::<yaml_char_t>();
-    struct Pairs {
-        start: *mut yaml_node_pair_t,
-        end: *mut yaml_node_pair_t,
-        top: *mut yaml_node_pair_t,
-    }
-    let mut pairs = Pairs {
-        start: ptr::null_mut::<yaml_node_pair_t>(),
-        end: ptr::null_mut::<yaml_node_pair_t>(),
-        top: ptr::null_mut::<yaml_node_pair_t>(),
-    };
-    let mut node = MaybeUninit::<yaml_node_t>::uninit();
-    let node = node.as_mut_ptr();
-    __assert!(!document.is_null());
-    if tag.is_null() {
-        tag = b"tag:yaml.org,2002:map\0" as *const u8 as *const libc::c_char as *mut yaml_char_t;
-    }
-    if yaml_check_utf8(tag, strlen(tag as *mut libc::c_char)).ok {
-        tag_copy = yaml_strdup(tag);
-        if !tag_copy.is_null() {
-            STACK_INIT!(pairs, yaml_node_pair_t);
-            memset(
-                node as *mut libc::c_void,
-                0,
-                size_of::<yaml_node_t>() as libc::c_ulong,
-            );
-            (*node).type_ = YAML_MAPPING_NODE;
-            (*node).tag = tag_copy;
-            (*node).start_mark = mark;
-            (*node).end_mark = mark;
-            (*node).data.mapping.pairs.start = pairs.start;
-            (*node).data.mapping.pairs.end = pairs.end;
-            (*node).data.mapping.pairs.top = pairs.start;
-            (*node).data.mapping.style = style;
-            PUSH!((*document).nodes, *node);
-            return (*document).nodes.top.c_offset_from((*document).nodes.start) as libc::c_int;
-        }
-    }
-    STACK_DEL!(pairs);
-    yaml_free(tag_copy as *mut libc::c_void);
-    0
-}
-
-/// Add an item to a SEQUENCE node.
-pub unsafe fn yaml_document_append_sequence_item(
-    document: *mut yaml_document_t,
-    sequence: libc::c_int,
-    item: libc::c_int,
-) -> Success {
-    __assert!(!document.is_null());
-    __assert!(
-        sequence > 0
-            && ((*document).nodes.start).wrapping_offset(sequence as isize)
-                <= (*document).nodes.top
-    );
-    __assert!(
-        (*((*document).nodes.start).wrapping_offset((sequence - 1) as isize)).type_
-            == YAML_SEQUENCE_NODE
-    );
-    __assert!(
-        item > 0
-            && ((*document).nodes.start).wrapping_offset(item as isize) <= (*document).nodes.top
-    );
-    PUSH!(
-        (*((*document).nodes.start).wrapping_offset((sequence - 1) as isize))
-            .data
-            .sequence
-            .items,
-        item
-    );
-    OK
-}
-
-/// Add a pair of a key and a value to a MAPPING node.
-pub unsafe fn yaml_document_append_mapping_pair(
-    document: *mut yaml_document_t,
-    mapping: libc::c_int,
-    key: libc::c_int,
-    value: libc::c_int,
-) -> Success {
-    __assert!(!document.is_null());
-    __assert!(
-        mapping > 0
-            && ((*document).nodes.start).wrapping_offset(mapping as isize) <= (*document).nodes.top
-    );
-    __assert!(
-        (*((*document).nodes.start).wrapping_offset((mapping - 1) as isize)).type_
-            == YAML_MAPPING_NODE
-    );
-    __assert!(
-        key > 0 && ((*document).nodes.start).wrapping_offset(key as isize) <= (*document).nodes.top
-    );
-    __assert!(
-        value > 0
-            && ((*document).nodes.start).wrapping_offset(value as isize) <= (*document).nodes.top
-    );
-    let pair = yaml_node_pair_t { key, value };
-    PUSH!(
-        (*((*document).nodes.start).wrapping_offset((mapping - 1) as isize))
-            .data
-            .mapping
-            .pairs,
-        pair
-    );
-    OK
 }

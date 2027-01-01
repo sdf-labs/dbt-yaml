@@ -1,8 +1,7 @@
 use super::libc;
-use core::ops::Deref;
-use core::ptr::{self, addr_of};
+use core::ptr;
 
-pub use self::{yaml_encoding_t::*, yaml_event_type_t::*, yaml_node_type_t::*};
+pub use self::yaml_encoding_t::*;
 pub use core::primitive::{i64 as ptrdiff_t, u64 as size_t, u8 as yaml_char_t};
 
 /// The version directive data.
@@ -36,10 +35,6 @@ pub enum yaml_encoding_t {
     YAML_ANY_ENCODING = 0,
     /// The default UTF-8 encoding.
     YAML_UTF8_ENCODING = 1,
-    /// The UTF-16-LE encoding with BOM.
-    YAML_UTF16LE_ENCODING = 2,
-    /// The UTF-16-BE encoding with BOM.
-    YAML_UTF16BE_ENCODING = 3,
 }
 
 /// Line break type.
@@ -72,8 +67,6 @@ pub enum yaml_error_type_t {
     YAML_SCANNER_ERROR = 3,
     /// Cannot parse the input stream.
     YAML_PARSER_ERROR = 4,
-    /// Cannot compose a YAML document.
-    YAML_COMPOSER_ERROR = 5,
     /// Cannot write to the output stream.
     YAML_WRITER_ERROR = 6,
     /// Cannot emit a YAML stream.
@@ -144,6 +137,7 @@ pub enum yaml_mapping_style_t {
 #[non_exhaustive]
 pub enum yaml_token_type_t {
     /// An empty token.
+    #[expect(dead_code, reason = "zeroed memory has this value")]
     YAML_NO_TOKEN = 0,
     /// A STREAM-START token.
     YAML_STREAM_START_TOKEN = 1,
@@ -347,6 +341,7 @@ pub struct unnamed_yaml_token_t_data_tag_directive {
 #[non_exhaustive]
 pub enum yaml_event_type_t {
     /// An empty event.
+    #[expect(dead_code, reason = "zeroed memory has this value")]
     YAML_NO_EVENT = 0,
     /// A STREAM-START event.
     YAML_STREAM_START_EVENT = 1,
@@ -573,167 +568,6 @@ pub struct unnamed_yaml_event_t_data_mapping_start {
     pub style: yaml_mapping_style_t,
 }
 
-/// Node types.
-#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-#[repr(u32)]
-#[non_exhaustive]
-pub enum yaml_node_type_t {
-    /// An empty node.
-    YAML_NO_NODE = 0,
-    /// A scalar node.
-    YAML_SCALAR_NODE = 1,
-    /// A sequence node.
-    YAML_SEQUENCE_NODE = 2,
-    /// A mapping node.
-    YAML_MAPPING_NODE = 3,
-}
-
-/// The node structure.
-#[derive(Copy, Clone)]
-#[repr(C)]
-#[non_exhaustive]
-pub struct yaml_node_t {
-    /// The node type.
-    pub type_: yaml_node_type_t,
-    /// The node tag.
-    pub tag: *mut yaml_char_t,
-    /// The node data.
-    ///
-    /// ```
-    /// # const _: &str = stringify! {
-    /// union {
-    ///     /// The scalar parameters (for YAML_SCALAR_NODE).
-    ///     scalar: struct {
-    ///         /// The scalar value.
-    ///         value: *mut u8,
-    ///         /// The length of the scalar value.
-    ///         length: u64,
-    ///         /// The scalar style.
-    ///         style: yaml_scalar_style_t,
-    ///     },
-    ///     /// The sequence parameters (for YAML_SEQUENCE_NODE).
-    ///     sequence: struct {
-    ///         /// The stack of sequence items.
-    ///         items: yaml_stack_t<yaml_node_item_t>,
-    ///         /// The sequence style.
-    ///         style: yaml_sequence_style_t,
-    ///     },
-    ///     /// The mapping parameters (for YAML_MAPPING_NODE).
-    ///     mapping: struct {
-    ///         /// The stack of mapping pairs (key, value).
-    ///         pairs: yaml_stack_t<yaml_node_pair_t>,
-    ///         /// The mapping style.
-    ///         style: yaml_mapping_style_t,
-    ///     },
-    /// }
-    /// # };
-    /// ```
-    pub data: unnamed_yaml_node_t_data,
-    /// The beginning of the node.
-    pub start_mark: yaml_mark_t,
-    /// The end of the node.
-    pub end_mark: yaml_mark_t,
-}
-
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub union unnamed_yaml_node_t_data {
-    /// The scalar parameters (for YAML_SCALAR_NODE).
-    pub scalar: unnamed_yaml_node_t_data_scalar,
-    /// The sequence parameters (for YAML_SEQUENCE_NODE).
-    pub sequence: unnamed_yaml_node_t_data_sequence,
-    /// The mapping parameters (for YAML_MAPPING_NODE).
-    pub mapping: unnamed_yaml_node_t_data_mapping,
-}
-
-#[derive(Copy, Clone)]
-#[repr(C)]
-#[non_exhaustive]
-pub struct unnamed_yaml_node_t_data_scalar {
-    /// The scalar value.
-    pub value: *mut yaml_char_t,
-    /// The length of the scalar value.
-    pub length: size_t,
-    /// The scalar style.
-    pub style: yaml_scalar_style_t,
-}
-
-/// An element of a sequence node.
-pub type yaml_node_item_t = libc::c_int;
-
-#[derive(Copy, Clone)]
-#[repr(C)]
-#[non_exhaustive]
-pub struct unnamed_yaml_node_t_data_sequence {
-    /// The stack of sequence items.
-    pub items: yaml_stack_t<yaml_node_item_t>,
-    /// The sequence style.
-    pub style: yaml_sequence_style_t,
-}
-
-#[derive(Copy, Clone)]
-#[repr(C)]
-#[non_exhaustive]
-pub struct unnamed_yaml_node_t_data_mapping {
-    /// The stack of mapping pairs (key, value).
-    pub pairs: yaml_stack_t<yaml_node_pair_t>,
-    /// The mapping style.
-    pub style: yaml_mapping_style_t,
-}
-
-/// An element of a mapping node.
-#[derive(Copy, Clone)]
-#[repr(C)]
-#[non_exhaustive]
-pub struct yaml_node_pair_t {
-    /// The key of the element.
-    pub key: libc::c_int,
-    /// The value of the element.
-    pub value: libc::c_int,
-}
-
-/// The document structure.
-#[derive(Copy, Clone)]
-#[repr(C)]
-#[non_exhaustive]
-pub struct yaml_document_t {
-    /// The document nodes.
-    pub nodes: yaml_stack_t<yaml_node_t>,
-    /// The version directive.
-    pub version_directive: *mut yaml_version_directive_t,
-    /// The list of tag directives.
-    ///
-    /// ```
-    /// # const _: &str = stringify! {
-    /// struct {
-    ///     /// The beginning of the tag directives list.
-    ///     start: *mut yaml_tag_directive_t,
-    ///     /// The end of the tag directives list.
-    ///     end: *mut yaml_tag_directive_t,
-    /// }
-    /// # };
-    /// ```
-    pub tag_directives: unnamed_yaml_document_t_tag_directives,
-    /// Is the document start indicator implicit?
-    pub start_implicit: bool,
-    /// Is the document end indicator implicit?
-    pub end_implicit: bool,
-    /// The beginning of the document.
-    pub start_mark: yaml_mark_t,
-    /// The end of the document.
-    pub end_mark: yaml_mark_t,
-}
-
-#[derive(Copy, Clone)]
-#[repr(C)]
-#[non_exhaustive]
-pub struct unnamed_yaml_document_t_tag_directives {
-    /// The beginning of the tag directives list.
-    pub start: *mut yaml_tag_directive_t,
-    /// The end of the tag directives list.
-    pub end: *mut yaml_tag_directive_t,
-}
-
 /// The prototype of a read handler.
 ///
 /// The read handler is called when the parser needs to read more bytes from the
@@ -771,6 +605,7 @@ pub struct yaml_simple_key_t {
 #[non_exhaustive]
 pub enum yaml_parser_state_t {
     /// Expect STREAM-START.
+    #[expect(dead_code, reason = "zeroed memory has this value")]
     YAML_PARSE_STREAM_START_STATE = 0,
     /// Expect the beginning of an implicit document.
     YAML_PARSE_IMPLICIT_DOCUMENT_START_STATE = 1,
@@ -782,10 +617,6 @@ pub enum yaml_parser_state_t {
     YAML_PARSE_DOCUMENT_END_STATE = 4,
     /// Expect a block node.
     YAML_PARSE_BLOCK_NODE_STATE = 5,
-    /// Expect a block node or indentless sequence.
-    YAML_PARSE_BLOCK_NODE_OR_INDENTLESS_SEQUENCE_STATE = 6,
-    /// Expect a flow node.
-    YAML_PARSE_FLOW_NODE_STATE = 7,
     /// Expect the first entry of a block sequence.
     YAML_PARSE_BLOCK_SEQUENCE_FIRST_ENTRY_STATE = 8,
     /// Expect an entry of a block sequence.
@@ -820,19 +651,6 @@ pub enum yaml_parser_state_t {
     YAML_PARSE_END_STATE = 23,
 }
 
-/// This structure holds aliases data.
-#[derive(Copy, Clone)]
-#[repr(C)]
-#[non_exhaustive]
-pub struct yaml_alias_data_t {
-    /// The anchor.
-    pub anchor: *mut yaml_char_t,
-    /// The node id.
-    pub index: libc::c_int,
-    /// The anchor mark.
-    pub mark: yaml_mark_t,
-}
-
 /// The parser structure.
 ///
 /// All members are internal. Manage the structure using the `yaml_parser_`
@@ -842,39 +660,18 @@ pub struct yaml_alias_data_t {
 #[non_exhaustive]
 pub struct yaml_parser_t {
     /// Error type.
-    #[cfg(doc)]
-    pub error: yaml_error_type_t,
-    #[cfg(not(doc))]
     pub(crate) error: yaml_error_type_t,
     /// Error description.
-    #[cfg(doc)]
-    pub problem: *const libc::c_char,
-    #[cfg(not(doc))]
     pub(crate) problem: *const libc::c_char,
     /// The byte about which the problem occurred.
-    #[cfg(doc)]
-    pub problem_offset: size_t,
-    #[cfg(not(doc))]
     pub(crate) problem_offset: size_t,
     /// The problematic value (-1 is none).
-    #[cfg(doc)]
-    pub problem_value: libc::c_int,
-    #[cfg(not(doc))]
     pub(crate) problem_value: libc::c_int,
     /// The problem position.
-    #[cfg(doc)]
-    pub problem_mark: yaml_mark_t,
-    #[cfg(not(doc))]
     pub(crate) problem_mark: yaml_mark_t,
     /// The error context.
-    #[cfg(doc)]
-    pub context: *const libc::c_char,
-    #[cfg(not(doc))]
     pub(crate) context: *const libc::c_char,
     /// The context position.
-    #[cfg(doc)]
-    pub context_mark: yaml_mark_t,
-    #[cfg(not(doc))]
     pub(crate) context_mark: yaml_mark_t,
     /// Read handler.
     pub(crate) read_handler: Option<yaml_read_handler_t>,
@@ -926,37 +723,6 @@ pub struct yaml_parser_t {
     pub(crate) marks: yaml_stack_t<yaml_mark_t>,
     /// The list of TAG directives.
     pub(crate) tag_directives: yaml_stack_t<yaml_tag_directive_t>,
-    /// The alias data.
-    pub(crate) aliases: yaml_stack_t<yaml_alias_data_t>,
-    /// The currently parsed document.
-    pub(crate) document: *mut yaml_document_t,
-}
-
-#[repr(C)]
-#[non_exhaustive]
-pub struct yaml_parser_t_prefix {
-    /// Error type.
-    pub error: yaml_error_type_t,
-    /// Error description.
-    pub problem: *const libc::c_char,
-    /// The byte about which the problem occurred.
-    pub problem_offset: size_t,
-    /// The problematic value (-1 is none).
-    pub problem_value: libc::c_int,
-    /// The problem position.
-    pub problem_mark: yaml_mark_t,
-    /// The error context.
-    pub context: *const libc::c_char,
-    /// The context position.
-    pub context_mark: yaml_mark_t,
-}
-
-#[doc(hidden)]
-impl Deref for yaml_parser_t {
-    type Target = yaml_parser_t_prefix;
-    fn deref(&self) -> &Self::Target {
-        unsafe { &*addr_of!(*self).cast() }
-    }
 }
 
 #[derive(Copy, Clone)]
@@ -994,6 +760,7 @@ pub type yaml_write_handler_t =
 #[non_exhaustive]
 pub enum yaml_emitter_state_t {
     /// Expect STREAM-START.
+    #[expect(dead_code, reason = "zeroed memory has this value")]
     YAML_EMIT_STREAM_START_STATE = 0,
     /// Expect the first DOCUMENT-START or STREAM-END.
     YAML_EMIT_FIRST_DOCUMENT_START_STATE = 1,
@@ -1031,17 +798,6 @@ pub enum yaml_emitter_state_t {
     YAML_EMIT_END_STATE = 17,
 }
 
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub(crate) struct yaml_anchors_t {
-    /// The number of references.
-    pub references: libc::c_int,
-    /// The anchor id.
-    pub anchor: libc::c_int,
-    /// If the node has been emitted?
-    pub serialized: bool,
-}
-
 /// The emitter structure.
 ///
 /// All members are internal. Manage the structure using the `yaml_emitter_`
@@ -1051,25 +807,15 @@ pub(crate) struct yaml_anchors_t {
 #[non_exhaustive]
 pub struct yaml_emitter_t {
     /// Error type.
-    #[cfg(doc)]
-    pub error: yaml_error_type_t,
-    #[cfg(not(doc))]
     pub(crate) error: yaml_error_type_t,
     /// Error description.
-    #[cfg(doc)]
-    pub problem: *const libc::c_char,
-    #[cfg(not(doc))]
     pub(crate) problem: *const libc::c_char,
     /// Write handler.
     pub(crate) write_handler: Option<yaml_write_handler_t>,
     /// A pointer for passing to the write handler.
     pub(crate) write_handler_data: *mut libc::c_void,
-    /// Standard (string or file) output data.
-    pub(crate) output: unnamed_yaml_emitter_t_output,
     /// The working buffer.
     pub(crate) buffer: yaml_buffer_t<yaml_char_t>,
-    /// The raw buffer.
-    pub(crate) raw_buffer: yaml_buffer_t<libc::c_uchar>,
     /// The stream encoding.
     pub(crate) encoding: yaml_encoding_t,
     /// If the output is in the canonical style?
@@ -1120,51 +866,6 @@ pub struct yaml_emitter_t {
     pub(crate) tag_data: unnamed_yaml_emitter_t_tag_data,
     /// Scalar analysis.
     pub(crate) scalar_data: unnamed_yaml_emitter_t_scalar_data,
-    /// If the stream was already opened?
-    pub(crate) opened: bool,
-    /// If the stream was already closed?
-    pub(crate) closed: bool,
-    /// The information associated with the document nodes.
-    pub(crate) anchors: *mut yaml_anchors_t,
-    /// The last assigned anchor id.
-    pub(crate) last_anchor_id: libc::c_int,
-    /// The currently emitted document.
-    pub(crate) document: *mut yaml_document_t,
-}
-
-#[repr(C)]
-#[non_exhaustive]
-pub struct yaml_emitter_t_prefix {
-    /// Error type.
-    pub error: yaml_error_type_t,
-    /// Error description.
-    pub problem: *const libc::c_char,
-}
-
-#[doc(hidden)]
-impl Deref for yaml_emitter_t {
-    type Target = yaml_emitter_t_prefix;
-    fn deref(&self) -> &Self::Target {
-        unsafe { &*addr_of!(*self).cast() }
-    }
-}
-
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub(crate) union unnamed_yaml_emitter_t_output {
-    /// String output data.
-    pub string: unnamed_yaml_emitter_t_output_string,
-}
-
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub(crate) struct unnamed_yaml_emitter_t_output_string {
-    /// The buffer pointer.
-    pub buffer: *mut libc::c_uchar,
-    /// The buffer size.
-    pub size: size_t,
-    /// The number of written bytes.
-    pub size_written: *mut size_t,
 }
 
 #[derive(Copy, Clone)]

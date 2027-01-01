@@ -81,7 +81,6 @@ impl<'input> Parser<'input> {
             if sys::yaml_parser_initialize(parser).fail {
                 panic!("malloc error: {}", Error::parse_error(parser));
             }
-            sys::yaml_parser_set_encoding(parser, sys::YAML_UTF8_ENCODING);
             let bom_len = if input.starts_with(BYTE_ORDER_MARK) {
                 BYTE_ORDER_MARK.len()
             } else {

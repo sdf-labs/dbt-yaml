@@ -313,11 +313,6 @@ unsafe fn yaml_emitter_emit_stream_start(
         (*emitter).column = 0;
         (*emitter).whitespace = true;
         (*emitter).indention = true;
-        if (*emitter).encoding != YAML_UTF8_ENCODING {
-            if yaml_emitter_write_bom(emitter).fail {
-                return FAIL;
-            }
-        }
         (*emitter).state = YAML_EMIT_FIRST_DOCUMENT_START_STATE;
         return OK;
     }
@@ -1660,25 +1655,6 @@ unsafe fn yaml_emitter_analyze_event(
         }
         _ => OK,
     }
-}
-
-unsafe fn yaml_emitter_write_bom(emitter: *mut yaml_emitter_t) -> Success {
-    if FLUSH(emitter).fail {
-        return FAIL;
-    }
-    let fresh56 = addr_of_mut!((*emitter).buffer.pointer);
-    let fresh57 = *fresh56;
-    *fresh56 = (*fresh56).wrapping_offset(1);
-    *fresh57 = b'\xEF';
-    let fresh58 = addr_of_mut!((*emitter).buffer.pointer);
-    let fresh59 = *fresh58;
-    *fresh58 = (*fresh58).wrapping_offset(1);
-    *fresh59 = b'\xBB';
-    let fresh60 = addr_of_mut!((*emitter).buffer.pointer);
-    let fresh61 = *fresh60;
-    *fresh60 = (*fresh60).wrapping_offset(1);
-    *fresh61 = b'\xBF';
-    OK
 }
 
 unsafe fn yaml_emitter_write_indent(emitter: *mut yaml_emitter_t) -> Success {

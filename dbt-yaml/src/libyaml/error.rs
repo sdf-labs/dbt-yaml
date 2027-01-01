@@ -104,7 +104,6 @@ impl Debug for Error {
             sys::YAML_READER_ERROR => Some("READER"),
             sys::YAML_SCANNER_ERROR => Some("SCANNER"),
             sys::YAML_PARSER_ERROR => Some("PARSER"),
-            sys::YAML_COMPOSER_ERROR => Some("COMPOSER"),
             sys::YAML_WRITER_ERROR => Some("WRITER"),
             sys::YAML_EMITTER_ERROR => Some("EMITTER"),
             _ => None,

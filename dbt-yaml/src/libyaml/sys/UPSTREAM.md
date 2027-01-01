@@ -29,8 +29,43 @@ from libyaml.
   - `unused_assignments` is allowed. Some macros set a local pointer to null
     after they free it, and new compilers warn about this.
   - `clippy::needless_bool` is allowed.
-  - `dead_code` and `unused_imports` are allowed until the unused code is
-    removed.
+- The yaml_parser_t and yaml_emitter_t structs no longer have the
+  `#[cfg(doc)]` copies of the error fields, or the `Deref` impls to the
+  `_prefix` structs. unsafe-libyaml needs these only to show the error
+  fields to other crates.
+
+### Removed code
+
+dbt-yaml does not use this code. The compiler checks that no other unused
+code stays: `dead_code` is not allowed in this module.
+
+- The loader (`loader.rs`, `yaml_parser_load`) and the dumper (`dumper.rs`,
+  `yaml_emitter_open`, `yaml_emitter_dump`, `yaml_emitter_close`).
+- The document API: `yaml_document_t`, `yaml_node_t`, the `yaml_document_*`
+  functions, `yaml_alias_data_t`, `yaml_anchors_t`, and the fields of the
+  parser and the emitter that only the loader and the dumper use.
+  `YAML_COMPOSER_ERROR` is removed, because only the loader sets it.
+- UTF-16:
+  - The parser always reads UTF-8. `yaml_parser_initialize` sets the
+    encoding to `YAML_UTF8_ENCODING`. `yaml_parser_set_encoding` and
+    `yaml_parser_determine_encoding` are removed. dbt-yaml removes a
+    UTF-8 byte order mark before the parser gets the input.
+  - The emitter always writes UTF-8, so it does not write a byte order
+    mark. `raw_buffer` of the emitter is removed. It was a 32 KiB
+    allocation for each emitter.
+  - `YAML_UTF16LE_ENCODING` and `YAML_UTF16BE_ENCODING` are removed.
+- Other unused functions: `yaml_parser_scan`, `yaml_parser_set_input`,
+  `yaml_emitter_set_output_string`, `yaml_emitter_set_encoding`,
+  `yaml_emitter_set_canonical`, `yaml_emitter_set_indent`,
+  `yaml_emitter_set_break`, and `yaml_alias_event_initialize`.
+- The parser states `YAML_PARSE_BLOCK_NODE_OR_INDENTLESS_SEQUENCE_STATE`
+  and `YAML_PARSE_FLOW_NODE_STATE`. libyaml never goes into these states.
+- Code that only the removed code uses, for example `memcmp` and
+  `STACK_LIMIT!`.
+
+The enum values with the discriminant 0, for example `YAML_NO_EVENT`, have
+`#[expect(dead_code)]`. The code never names them, but memory that
+`memset` sets to zero has these values.
 
 ### Fixes from libyaml
 

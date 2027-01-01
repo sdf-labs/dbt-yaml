@@ -145,7 +145,6 @@ unsafe fn convert_error(parser: &sys::yaml_parser_t) -> Error {
             sys::YAML_READER_ERROR => ErrorKind::Reader,
             sys::YAML_SCANNER_ERROR => ErrorKind::Scanner,
             sys::YAML_PARSER_ERROR => ErrorKind::Parser,
-            sys::YAML_COMPOSER_ERROR => ErrorKind::Composer,
             sys::YAML_WRITER_ERROR => ErrorKind::Writer,
             sys::YAML_EMITTER_ERROR => ErrorKind::Emitter,
             other => panic!("unexpected error type {other:?}"),

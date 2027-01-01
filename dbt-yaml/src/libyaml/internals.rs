@@ -59,7 +59,6 @@ pub enum ErrorKind {
     Reader,
     Scanner,
     Parser,
-    Composer,
     Writer,
     Emitter,
 }
@@ -172,7 +171,6 @@ fn convert_error(err: &error::Error) -> Error {
             sys::YAML_READER_ERROR => ErrorKind::Reader,
             sys::YAML_SCANNER_ERROR => ErrorKind::Scanner,
             sys::YAML_PARSER_ERROR => ErrorKind::Parser,
-            sys::YAML_COMPOSER_ERROR => ErrorKind::Composer,
             sys::YAML_WRITER_ERROR => ErrorKind::Writer,
             sys::YAML_EMITTER_ERROR => ErrorKind::Emitter,
         },
