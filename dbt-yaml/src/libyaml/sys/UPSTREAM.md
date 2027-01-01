@@ -88,7 +88,13 @@ The enum values with the discriminant 0, for example `YAML_NO_EVENT`, have
 
 ### Local fixes that are not in libyaml
 
-None.
+- Tags with flow indicators: `yaml_emitter_write_tag_content` now
+  percent-encodes `,`, `[`, and `]` in the suffix of a shorthand tag, for
+  example `!a%2Cb` for the tag `!a,b`. Since libyaml 0.2.5, the scanner
+  accepts these characters only in a verbatim tag and in a `%TAG` prefix,
+  so the emitter wrote tags that the scanner rejects. In verbatim tags and
+  in `%TAG` prefixes, the emitter still writes these characters without
+  change. libyaml `master` still has this problem.
 
 ## libyaml commits after 0.2.5
 
