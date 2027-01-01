@@ -5,9 +5,13 @@
 //! events and the error from the internal parser of dbt-yaml must be equal to
 //! the events and the error from the `unsafe-libyaml` crate.
 //!
-//! dbt-yaml has the nesting limit of libyaml 0.2.6, and `unsafe-libyaml` is
-//! libyaml 0.2.5. If dbt-yaml stops at the nesting limit, its events must be
-//! the first events from `unsafe-libyaml`.
+//! dbt-yaml has the fixes of libyaml 0.2.6, and `unsafe-libyaml` is libyaml
+//! 0.2.5. Thus the target does not compare all inputs in the same way:
+//!
+//! - If dbt-yaml stops at the nesting limit, its events must be the first
+//!   events from `unsafe-libyaml`.
+//! - The target skips inputs with a `?` directly before a `]`, for example
+//!   `[?]`.
 
 use dbt_yaml::__internals::{
     self, CollectionStart, Error, ErrorKind, Event, Events, Mark, Scalar, ScalarStyle,
@@ -21,6 +25,10 @@ use unsafe_libyaml as sys;
 
 fuzz_target!(|data: &[u8]| {
     if data.len() > 10240 {
+        return;
+    }
+
+    if has_explicit_key_before_flow_sequence_end(without_bom(data)) {
         return;
     }
 
@@ -51,6 +59,41 @@ fn assert_same(expected: &Events, actual: &Events, input: &str) {
 
 fn without_bom(input: &[u8]) -> &[u8] {
     input.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(input)
+}
+
+/// Returns true if the tokens of `input` have a KEY token (`?`) directly
+/// before a FLOW-SEQUENCE-END token (`]`). libyaml 0.2.5 skips the `]`, and
+/// libyaml 0.2.6 does not.
+fn has_explicit_key_before_flow_sequence_end(input: &[u8]) -> bool {
+    if !input.contains(&b'?') || !input.contains(&b']') {
+        return false;
+    }
+    unsafe {
+        let mut parser = MaybeUninit::<sys::yaml_parser_t>::uninit();
+        let parser = parser.as_mut_ptr();
+        assert!(sys::yaml_parser_initialize(parser).ok);
+        sys::yaml_parser_set_encoding(parser, sys::YAML_UTF8_ENCODING);
+        sys::yaml_parser_set_input_string(parser, input.as_ptr(), input.len() as u64);
+        let mut previous_is_key = false;
+        let found = loop {
+            let mut token = MaybeUninit::<sys::yaml_token_t>::uninit();
+            let token = token.as_mut_ptr();
+            if sys::yaml_parser_scan(parser, token).fail {
+                break false;
+            }
+            let token_type = (*token).type_;
+            sys::yaml_token_delete(token);
+            if previous_is_key && token_type == sys::YAML_FLOW_SEQUENCE_END_TOKEN {
+                break true;
+            }
+            if token_type == sys::YAML_STREAM_END_TOKEN {
+                break false;
+            }
+            previous_is_key = token_type == sys::YAML_KEY_TOKEN;
+        };
+        sys::yaml_parser_delete(parser);
+        found
+    }
 }
 
 /// Returns the events from `unsafe-libyaml`. Like the parser of dbt-yaml, the

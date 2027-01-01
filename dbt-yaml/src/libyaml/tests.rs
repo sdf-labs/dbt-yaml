@@ -112,3 +112,53 @@ fn test_nesting_limit_with_simple_keys() {
         count_events(&yaml),
     );
 }
+
+#[test]
+fn test_explicit_key_before_flow_sequence_end() {
+    let expected = [
+        "+STR", "+DOC", "+SEQ", "+MAP", "=VAL :", "=VAL :", "-MAP", "-SEQ", "-DOC", "-STR",
+    ];
+    for yaml in ["[?]", "[? ]", "[ ? ]", "[ ?\n]"] {
+        assert_eq!(
+            Ok(expected.map(str::to_owned).to_vec()),
+            events(yaml),
+            "{yaml:?}"
+        );
+    }
+
+    let expected = [
+        "+STR", "+DOC", "+SEQ", "+SEQ", "+MAP", "=VAL :", "=VAL :", "-MAP", "-SEQ", "=VAL :a",
+        "-SEQ", "-DOC", "-STR",
+    ];
+    assert_eq!(Ok(expected.map(str::to_owned).to_vec()), events("[[?], a]"));
+
+    assert_eq!(
+        Err("did not find expected <document start> at line 1 column 7".to_owned()),
+        events("[ ? ] ]"),
+    );
+}
+
+#[test]
+fn test_explicit_key_in_flow_sequence() {
+    let expected = [
+        "+STR",
+        "+DOC",
+        "+SEQ",
+        "+MAP",
+        "=VAL :foo",
+        "=VAL :",
+        "-MAP",
+        "-SEQ",
+        "-DOC",
+        "-STR",
+    ];
+    assert_eq!(Ok(expected.map(str::to_owned).to_vec()), events("[? foo]"));
+
+    let expected = [
+        "+STR", "+DOC", "+SEQ", "+MAP", "=VAL :a", "=VAL :b", "-MAP", "-SEQ", "-DOC", "-STR",
+    ];
+    assert_eq!(
+        Ok(expected.map(str::to_owned).to_vec()),
+        events("[? a : b]")
+    );
+}

@@ -988,6 +988,10 @@ unsafe fn yaml_parser_parse_flow_sequence_entry_mapping_key(
             YAML_PARSE_FLOW_SEQUENCE_ENTRY_MAPPING_VALUE_STATE
         );
         yaml_parser_parse_node(parser, event, false, false)
+    } else if (*token).type_ == YAML_FLOW_SEQUENCE_END_TOKEN {
+        let mark: yaml_mark_t = (*token).start_mark;
+        (*parser).state = YAML_PARSE_FLOW_SEQUENCE_ENTRY_MAPPING_VALUE_STATE;
+        yaml_parser_process_empty_scalar(event, mark)
     } else {
         let mark: yaml_mark_t = (*token).end_mark;
         SKIP_TOKEN(parser);
