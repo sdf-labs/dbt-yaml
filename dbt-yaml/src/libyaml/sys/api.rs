@@ -1,8 +1,8 @@
-use crate::externs::{free, malloc, memcpy, memmove, memset, realloc, strdup, strlen};
-use crate::ops::{ForceAdd as _, ForceMul as _};
-use crate::success::{Success, FAIL, OK};
-use crate::yaml::{size_t, yaml_char_t};
-use crate::{
+use super::externs::{free, malloc, memcpy, memmove, memset, realloc, strdup, strlen};
+use super::ops::{ForceAdd as _, ForceMul as _};
+use super::success::{Success, FAIL, OK};
+use super::yaml::{size_t, yaml_char_t};
+use super::{
     libc, yaml_break_t, yaml_document_t, yaml_emitter_state_t, yaml_emitter_t, yaml_encoding_t,
     yaml_event_t, yaml_mapping_style_t, yaml_mark_t, yaml_node_item_t, yaml_node_pair_t,
     yaml_node_t, yaml_parser_state_t, yaml_parser_t, yaml_read_handler_t, yaml_scalar_style_t,

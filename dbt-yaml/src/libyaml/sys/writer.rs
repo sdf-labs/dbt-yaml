@@ -1,7 +1,7 @@
-use crate::ops::ForceAdd as _;
-use crate::success::{Success, FAIL, OK};
-use crate::yaml::size_t;
-use crate::{
+use super::ops::ForceAdd as _;
+use super::success::{Success, FAIL, OK};
+use super::yaml::size_t;
+use super::{
     libc, yaml_emitter_t, PointerExt, YAML_ANY_ENCODING, YAML_UTF16LE_ENCODING, YAML_UTF8_ENCODING,
     YAML_WRITER_ERROR,
 };

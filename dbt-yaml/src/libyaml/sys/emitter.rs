@@ -1,9 +1,9 @@
-use crate::api::{yaml_free, yaml_queue_extend, yaml_stack_extend, yaml_strdup};
-use crate::externs::{strcmp, strlen, strncmp};
-use crate::ops::{ForceAdd as _, ForceMul as _};
-use crate::success::{Success, FAIL, OK};
-use crate::yaml::{size_t, yaml_char_t, yaml_string_t};
-use crate::{
+use super::api::{yaml_free, yaml_queue_extend, yaml_stack_extend, yaml_strdup};
+use super::externs::{strcmp, strlen, strncmp};
+use super::ops::{ForceAdd as _, ForceMul as _};
+use super::success::{Success, FAIL, OK};
+use super::yaml::{size_t, yaml_char_t, yaml_string_t};
+use super::{
     libc, yaml_emitter_flush, yaml_emitter_t, yaml_event_delete, yaml_event_t, yaml_scalar_style_t,
     yaml_tag_directive_t, yaml_version_directive_t, PointerExt, YAML_ALIAS_EVENT, YAML_ANY_BREAK,
     YAML_ANY_ENCODING, YAML_ANY_SCALAR_STYLE, YAML_CRLN_BREAK, YAML_CR_BREAK,
