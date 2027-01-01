@@ -60,6 +60,19 @@ impl Error {
     pub fn mark(&self) -> Mark {
         self.problem_mark
     }
+
+    /// Moves each position in the error `bytes` later in the input.
+    pub fn shift(mut self, bytes: u64) -> Self {
+        //  A reader error has only a byte offset. The other errors have only
+        //  marks.
+        if self.kind == sys::YAML_READER_ERROR {
+            self.problem_offset += bytes;
+        } else {
+            self.problem_mark.sys.index += bytes;
+            self.context_mark.sys.index += bytes;
+        }
+        self
+    }
 }
 
 impl Display for Error {

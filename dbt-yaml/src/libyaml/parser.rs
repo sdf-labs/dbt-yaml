@@ -16,7 +16,16 @@ pub(crate) struct Parser<'input> {
 struct ParserPinned<'input> {
     sys: sys::yaml_parser_t,
     input: Cow<'input, [u8]>,
+    /// The length of the byte order mark(s) at the start of `input`, or 0. The
+    /// mark is not passed to libyaml, so libyaml positions needs to be shifted
+    /// by this value to align with the actual positions in the input string.
+    bom_len: u64,
 }
+
+/// The UTF-8 byte order mark. If libyaml gets it at the start of the input, it
+/// counts the mark as a column. Consequently, the first line will then have a
+/// different indentation from the other lines.
+const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 
 #[derive(Debug)]
 pub(crate) enum Event<'input> {
@@ -73,8 +82,15 @@ impl<'input> Parser<'input> {
                 panic!("malloc error: {}", Error::parse_error(parser));
             }
             sys::yaml_parser_set_encoding(parser, sys::YAML_UTF8_ENCODING);
-            sys::yaml_parser_set_input_string(parser, input.as_ptr(), input.len() as u64);
+            let bom_len = if input.starts_with(BYTE_ORDER_MARK) {
+                BYTE_ORDER_MARK.len()
+            } else {
+                0
+            };
+            let rest = &input[bom_len..];
+            sys::yaml_parser_set_input_string(parser, rest.as_ptr(), rest.len() as u64);
             addr_of_mut!((*owned.ptr).input).write(input);
+            addr_of_mut!((*owned.ptr).bom_len).write(bom_len as u64);
             Owned::assume_init(owned)
         };
         Parser { pin }
@@ -84,13 +100,16 @@ impl<'input> Parser<'input> {
         let mut event = MaybeUninit::<sys::yaml_event_t>::uninit();
         unsafe {
             let parser = addr_of_mut!((*self.pin.ptr).sys);
+            let bom_len = (*self.pin.ptr).bom_len;
             if (&(*parser)).error != sys::YAML_NO_ERROR {
-                return Err(Error::parse_error(parser));
+                return Err(Error::parse_error(parser).shift(bom_len));
             }
             let event = event.as_mut_ptr();
             if sys::yaml_parser_parse(parser, event).fail {
-                return Err(Error::parse_error(parser));
+                return Err(Error::parse_error(parser).shift(bom_len));
             }
+            (*event).start_mark.index += bom_len;
+            (*event).end_mark.index += bom_len;
             let ret = convert_event(&*event, &(*self.pin.ptr).input);
             let mark = Mark {
                 sys: (*event).start_mark,
