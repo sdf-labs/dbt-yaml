@@ -120,6 +120,21 @@ jobs:
       - run: cargo fuzz check
       - run: cargo fuzz check --features yaml_11
 
+  bench:
+    name: Benchmarks
+    needs: pre_ci
+    if: needs.pre_ci.outputs.continue
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: bench
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo clippy --benches -- -Dclippy::all
+      - run: cargo bench -- --test
+
   fuzz_run:
     name: Fuzz ${{matrix.target}}${{matrix.features && format(' ({0})', matrix.features) || ''}}
     needs: pre_ci
