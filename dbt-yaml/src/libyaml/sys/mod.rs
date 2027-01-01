@@ -1,13 +1,17 @@
-//! [![github]](https://github.com/dtolnay/unsafe-libyaml)&ensp;[![crates-io]](https://crates.io/crates/unsafe-libyaml)&ensp;[![docs-rs]](https://docs.rs/unsafe-libyaml)
+//! libyaml, translated from C to unsafe Rust.
 //!
-//! [github]: https://img.shields.io/badge/github-8da0cb?style=for-the-badge&labelColor=555555&logo=github
-//! [crates-io]: https://img.shields.io/badge/crates.io-fc8d62?style=for-the-badge&labelColor=555555&logo=rust
-//! [docs-rs]: https://img.shields.io/badge/docs.rs-66c2a5?style=for-the-badge&labelColor=555555&logo=docs.rs
+//! This module is a copy of unsafe-libyaml 0.2.11 by David Tolnay, which
+//! is libyaml 0.2.5 translated with c2rust. `UPSTREAM.md` gives the base
+//! versions and the changes in this copy. `LICENSE-libyaml` and
+//! `LICENSE-unsafe-libyaml` give the licenses.
 
-#![no_std]
-#![doc(html_root_url = "https://docs.rs/unsafe-libyaml/0.2.11")]
-#![allow(non_camel_case_types, non_snake_case, unsafe_op_in_unsafe_fn)]
-#![warn(clippy::pedantic)]
+#![allow(
+    non_camel_case_types,
+    non_snake_case,
+    unsafe_op_in_unsafe_fn,
+    unused_assignments
+)]
+#![allow(dead_code, unused_imports)]
 #![allow(
     clippy::bool_to_int_with_if,
     clippy::cast_lossless,
@@ -27,6 +31,7 @@
     clippy::missing_safety_doc,
     clippy::module_name_repetitions,
     clippy::must_use_candidate,
+    clippy::needless_bool,
     clippy::nonminimal_bool,
     clippy::ptr_as_ptr,
     clippy::redundant_else,
@@ -40,8 +45,6 @@
     clippy::while_immutable_condition, // https://github.com/rust-lang/rust-clippy/issues/3548
 )]
 
-extern crate alloc;
-
 use core::mem::size_of;
 
 mod libc {
@@ -53,12 +56,12 @@ mod libc {
 
 #[macro_use]
 mod externs {
-    use crate::libc;
-    use crate::ops::{die, ForceAdd as _, ForceInto as _};
-    use alloc::alloc::{self as rust, Layout};
+    use super::libc;
+    use super::ops::{die, ForceAdd as _, ForceInto as _};
     use core::mem::{self, MaybeUninit};
     use core::ptr;
     use core::slice;
+    use std::alloc::{self as rust, Layout};
 
     const HEADER: usize = {
         let need_len = mem::size_of::<usize>();
@@ -201,11 +204,15 @@ mod externs {
 
     macro_rules! __assert {
         (false $(,)?) => {
-            $crate::externs::__assert_fail(stringify!(false), file!(), line!())
+            $crate::libyaml::sys::externs::__assert_fail(stringify!(false), file!(), line!())
         };
         ($assertion:expr $(,)?) => {
             if !$assertion {
-                $crate::externs::__assert_fail(stringify!($assertion), file!(), line!());
+                $crate::libyaml::sys::externs::__assert_fail(
+                    stringify!($assertion),
+                    file!(),
+                    line!(),
+                );
             }
         };
     }
@@ -227,7 +234,7 @@ mod externs {
 }
 
 mod fmt {
-    use crate::yaml::yaml_char_t;
+    use super::yaml::yaml_char_t;
     use core::fmt::{self, Write};
     use core::ptr;
 
@@ -287,7 +294,7 @@ mod success;
 mod writer;
 mod yaml;
 
-pub use crate::api::{
+pub use self::api::{
     yaml_alias_event_initialize, yaml_document_add_mapping, yaml_document_add_scalar,
     yaml_document_add_sequence, yaml_document_append_mapping_pair,
     yaml_document_append_sequence_item, yaml_document_delete, yaml_document_end_event_initialize,
@@ -302,13 +309,13 @@ pub use crate::api::{
     yaml_sequence_start_event_initialize, yaml_stream_end_event_initialize,
     yaml_stream_start_event_initialize, yaml_token_delete,
 };
-pub use crate::dumper::{yaml_emitter_close, yaml_emitter_dump, yaml_emitter_open};
-pub use crate::emitter::yaml_emitter_emit;
-pub use crate::loader::yaml_parser_load;
-pub use crate::parser::yaml_parser_parse;
-pub use crate::scanner::yaml_parser_scan;
-pub use crate::writer::yaml_emitter_flush;
-pub use crate::yaml::{
+pub use self::dumper::{yaml_emitter_close, yaml_emitter_dump, yaml_emitter_open};
+pub use self::emitter::yaml_emitter_emit;
+pub use self::loader::yaml_parser_load;
+pub use self::parser::yaml_parser_parse;
+pub use self::scanner::yaml_parser_scan;
+pub use self::writer::yaml_emitter_flush;
+pub use self::yaml::{
     yaml_alias_data_t, yaml_break_t, yaml_document_t, yaml_emitter_state_t, yaml_emitter_t,
     yaml_encoding_t, yaml_error_type_t, yaml_event_t, yaml_event_type_t, yaml_mapping_style_t,
     yaml_mark_t, yaml_node_item_t, yaml_node_pair_t, yaml_node_t, yaml_node_type_t,
@@ -317,7 +324,7 @@ pub use crate::yaml::{
     yaml_token_type_t, yaml_version_directive_t, yaml_write_handler_t,
 };
 #[doc(hidden)]
-pub use crate::yaml::{
+pub use self::yaml::{
     yaml_break_t::*, yaml_emitter_state_t::*, yaml_encoding_t::*, yaml_error_type_t::*,
     yaml_event_type_t::*, yaml_mapping_style_t::*, yaml_node_type_t::*, yaml_parser_state_t::*,
     yaml_scalar_style_t::*, yaml_sequence_style_t::*, yaml_token_type_t::*,
