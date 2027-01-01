@@ -1,13 +1,13 @@
-use crate::api::{
+use super::api::{
     yaml_free, yaml_malloc, yaml_queue_extend, yaml_stack_extend, yaml_string_extend,
     yaml_string_join,
 };
-use crate::externs::{memcpy, memmove, memset, strcmp, strlen};
-use crate::ops::{ForceAdd as _, ForceMul as _};
-use crate::reader::yaml_parser_update_buffer;
-use crate::success::{Success, FAIL, OK};
-use crate::yaml::{ptrdiff_t, size_t, yaml_char_t, yaml_string_t, NULL_STRING};
-use crate::{
+use super::externs::{memcpy, memmove, memset, strcmp, strlen};
+use super::ops::{ForceAdd as _, ForceMul as _};
+use super::reader::yaml_parser_update_buffer;
+use super::success::{Success, FAIL, OK};
+use super::yaml::{ptrdiff_t, size_t, yaml_char_t, yaml_string_t, NULL_STRING};
+use super::{
     libc, yaml_mark_t, yaml_parser_t, yaml_simple_key_t, yaml_token_t, yaml_token_type_t,
     PointerExt, YAML_ALIAS_TOKEN, YAML_ANCHOR_TOKEN, YAML_BLOCK_END_TOKEN, YAML_BLOCK_ENTRY_TOKEN,
     YAML_BLOCK_MAPPING_START_TOKEN, YAML_BLOCK_SEQUENCE_START_TOKEN, YAML_DOCUMENT_END_TOKEN,

@@ -3,9 +3,9 @@
 
 #![allow(missing_docs)]
 
+use crate::libyaml::sys;
 use crate::libyaml::{error, parser};
 use std::borrow::Cow;
-use unsafe_libyaml as sys;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Mark {
@@ -175,7 +175,6 @@ fn convert_error(err: &error::Error) -> Error {
             sys::YAML_COMPOSER_ERROR => ErrorKind::Composer,
             sys::YAML_WRITER_ERROR => ErrorKind::Writer,
             sys::YAML_EMITTER_ERROR => ErrorKind::Emitter,
-            _ => unreachable!(),
         },
         problem: err.problem.to_bytes().to_vec(),
         problem_offset: err.problem_offset,

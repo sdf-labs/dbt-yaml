@@ -1,8 +1,8 @@
-use crate::externs::{memcmp, memmove};
-use crate::ops::ForceAdd as _;
-use crate::success::{Success, FAIL, OK};
-use crate::yaml::{size_t, yaml_char_t};
-use crate::{
+use super::externs::{memcmp, memmove};
+use super::ops::ForceAdd as _;
+use super::success::{Success, FAIL, OK};
+use super::yaml::{size_t, yaml_char_t};
+use super::{
     libc, yaml_parser_t, PointerExt, YAML_ANY_ENCODING, YAML_READER_ERROR, YAML_UTF16BE_ENCODING,
     YAML_UTF16LE_ENCODING, YAML_UTF8_ENCODING,
 };

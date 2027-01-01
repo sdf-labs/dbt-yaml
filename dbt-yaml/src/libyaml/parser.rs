@@ -1,5 +1,6 @@
 use crate::libyaml::cstr::{self, CStr};
 use crate::libyaml::error::{Error, Mark, Result};
+use crate::libyaml::sys;
 use crate::libyaml::tag::Tag;
 use crate::libyaml::util::Owned;
 use std::borrow::Cow;
@@ -7,7 +8,6 @@ use std::fmt::{self, Debug};
 use std::mem::MaybeUninit;
 use std::ptr::{addr_of_mut, NonNull};
 use std::slice;
-use unsafe_libyaml as sys;
 
 pub(crate) struct Parser<'input> {
     pin: Owned<ParserPinned<'input>>,
@@ -144,7 +144,7 @@ unsafe fn convert_event<'input>(
                 sys::YAML_DOUBLE_QUOTED_SCALAR_STYLE => ScalarStyle::DoubleQuoted,
                 sys::YAML_LITERAL_SCALAR_STYLE => ScalarStyle::Literal,
                 sys::YAML_FOLDED_SCALAR_STYLE => ScalarStyle::Folded,
-                sys::YAML_ANY_SCALAR_STYLE | _ => unreachable!(),
+                sys::YAML_ANY_SCALAR_STYLE => unreachable!(),
             },
             repr: if let Cow::Borrowed(input) = input {
                 Some(&input[sys.start_mark.index as usize..sys.end_mark.index as usize])
@@ -163,7 +163,6 @@ unsafe fn convert_event<'input>(
         }),
         sys::YAML_MAPPING_END_EVENT => Event::MappingEnd,
         sys::YAML_NO_EVENT => unreachable!(),
-        _ => unimplemented!(),
     }
 }
 

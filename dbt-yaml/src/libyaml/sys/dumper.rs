@@ -1,16 +1,16 @@
-use crate::api::{yaml_free, yaml_malloc};
-use crate::externs::{memset, strcmp};
-use crate::fmt::WriteToPtr;
-use crate::ops::ForceMul as _;
-use crate::success::{Success, FAIL, OK};
-use crate::yaml::{
+use super::api::{yaml_free, yaml_malloc};
+use super::externs::{memset, strcmp};
+use super::fmt::WriteToPtr;
+use super::ops::ForceMul as _;
+use super::success::{Success, FAIL, OK};
+use super::yaml::{
     yaml_anchors_t, yaml_char_t, yaml_document_t, yaml_emitter_t, yaml_event_t, yaml_mark_t,
     yaml_node_item_t, yaml_node_pair_t, yaml_node_t, YAML_ALIAS_EVENT, YAML_ANY_ENCODING,
     YAML_DOCUMENT_END_EVENT, YAML_DOCUMENT_START_EVENT, YAML_MAPPING_END_EVENT, YAML_MAPPING_NODE,
     YAML_MAPPING_START_EVENT, YAML_SCALAR_EVENT, YAML_SCALAR_NODE, YAML_SEQUENCE_END_EVENT,
     YAML_SEQUENCE_NODE, YAML_SEQUENCE_START_EVENT, YAML_STREAM_END_EVENT, YAML_STREAM_START_EVENT,
 };
-use crate::{libc, yaml_document_delete, yaml_emitter_emit, PointerExt};
+use super::{libc, yaml_document_delete, yaml_emitter_emit, PointerExt};
 use core::mem::{size_of, MaybeUninit};
 use core::ptr::{self, addr_of_mut};
 

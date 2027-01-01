@@ -1,8 +1,8 @@
-use crate::api::{yaml_free, yaml_malloc, yaml_stack_extend, yaml_strdup};
-use crate::externs::{memset, strcmp};
-use crate::success::{Success, FAIL, OK};
-use crate::yaml::yaml_char_t;
-use crate::{
+use super::api::{yaml_free, yaml_malloc, yaml_stack_extend, yaml_strdup};
+use super::externs::{memset, strcmp};
+use super::success::{Success, FAIL, OK};
+use super::yaml::yaml_char_t;
+use super::{
     libc, yaml_alias_data_t, yaml_document_delete, yaml_document_t, yaml_event_t, yaml_mark_t,
     yaml_node_item_t, yaml_node_pair_t, yaml_node_t, yaml_parser_parse, yaml_parser_t, PointerExt,
     YAML_ALIAS_EVENT, YAML_COMPOSER_ERROR, YAML_DOCUMENT_END_EVENT, YAML_DOCUMENT_START_EVENT,
