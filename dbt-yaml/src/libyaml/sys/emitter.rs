@@ -468,6 +468,7 @@ unsafe fn yaml_emitter_emit_document_start(
                     (*tag_directive).prefix,
                     strlen((*tag_directive).prefix as *mut libc::c_char),
                     true,
+                    false,
                 )
                 .fail
                 {
@@ -1186,6 +1187,7 @@ unsafe fn yaml_emitter_process_tag(emitter: *mut yaml_emitter_t) -> Success {
                 (*emitter).tag_data.suffix,
                 (*emitter).tag_data.suffix_length,
                 false,
+                true,
             )
             .fail
             {
@@ -1208,6 +1210,7 @@ unsafe fn yaml_emitter_process_tag(emitter: *mut yaml_emitter_t) -> Success {
             emitter,
             (*emitter).tag_data.suffix,
             (*emitter).tag_data.suffix_length,
+            false,
             false,
         )
         .fail
@@ -1747,6 +1750,7 @@ unsafe fn yaml_emitter_write_tag_content(
     value: *mut yaml_char_t,
     length: size_t,
     need_whitespace: bool,
+    escape_flow_indicators: bool,
 ) -> Success {
     let mut string = STRING_ASSIGN!(value, length);
     if need_whitespace && !(*emitter).whitespace {
@@ -1765,7 +1769,6 @@ unsafe fn yaml_emitter_write_tag_content(
             || CHECK!(string, b'=')
             || CHECK!(string, b'+')
             || CHECK!(string, b'$')
-            || CHECK!(string, b',')
             || CHECK!(string, b'_')
             || CHECK!(string, b'.')
             || CHECK!(string, b'~')
@@ -1773,8 +1776,8 @@ unsafe fn yaml_emitter_write_tag_content(
             || CHECK!(string, b'\'')
             || CHECK!(string, b'(')
             || CHECK!(string, b')')
-            || CHECK!(string, b'[')
-            || CHECK!(string, b']')
+            || !escape_flow_indicators
+                && (CHECK!(string, b',') || CHECK!(string, b'[') || CHECK!(string, b']'))
         {
             if WRITE!(emitter, string).fail {
                 return FAIL;

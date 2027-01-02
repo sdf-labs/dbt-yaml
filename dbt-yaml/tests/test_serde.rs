@@ -368,6 +368,54 @@ fn test_variant_name_with_leading_bang() {
 }
 
 #[test]
+fn test_tag_name_with_flow_indicators() {
+    for (name, yaml) in [
+        ("a,b", "!a%2Cb x\n"),
+        ("a[b]", "!a%5Bb%5D x\n"),
+        ("tag:yaml.org,2002:str", "!tag:yaml.org%2C2002:str x\n"),
+    ] {
+        let thing = Value::tagged(Box::new(TaggedValue {
+            tag: Tag::new(name),
+            value: Value::string("x".to_owned()),
+        }));
+        test_serde(&thing, yaml);
+    }
+
+    let thing: Value = dbt_yaml::from_str("!<!a,b> x").unwrap();
+    let yaml = indoc! {"
+        !a%2Cb x
+    "};
+    test_serde(&thing, yaml);
+
+    let thing: Value = dbt_yaml::from_str("[!a%5Bb x, !a%5Db [], !a%2Cb {}]").unwrap();
+    let yaml = indoc! {"
+        - !a%5Bb x
+        - !a%5Db []
+        - !a%2Cb {}
+    "};
+    test_serde(&thing, yaml);
+}
+
+#[test]
+fn test_variant_name_with_flow_indicators() {
+    #[derive(Serialize, Deserialize, PartialEq, Debug)]
+    enum Variant {
+        #[serde(rename = "a,b")]
+        Newtype(u8),
+        #[serde(rename = "[Struct]")]
+        Struct { x: u8 },
+    }
+
+    let thing = vec![Variant::Newtype(1), Variant::Struct { x: 1 }];
+    let yaml = indoc! {"
+        - !a%2Cb 1
+        - !%5BStruct%5D
+          x: 1
+    "};
+    test_serde(&thing, yaml);
+}
+
+#[test]
 fn test_basic_struct() {
     #[derive(Serialize, Deserialize, PartialEq, Debug)]
     struct Basic {

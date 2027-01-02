@@ -1,3 +1,4 @@
+use crate::libyaml::emitter::{self, Emitter};
 use crate::libyaml::parser::{Event, Parser};
 use std::borrow::Cow;
 
@@ -161,4 +162,45 @@ fn test_explicit_key_in_flow_sequence() {
         Ok(expected.map(str::to_owned).to_vec()),
         events("[? a : b]")
     );
+}
+
+/// Emits the scalar `x` with `tag`, and returns the YAML.
+fn emit_tagged_scalar(tag: &str) -> String {
+    let mut output = Vec::new();
+    let mut emitter = Emitter::new(Box::new(&mut output));
+    let scalar = emitter::Scalar {
+        tag: Some(tag.to_owned()),
+        value: "x",
+        style: emitter::ScalarStyle::Any,
+    };
+    for event in [
+        emitter::Event::StreamStart,
+        emitter::Event::DocumentStart,
+        emitter::Event::Scalar(scalar),
+        emitter::Event::DocumentEnd,
+        emitter::Event::StreamEnd,
+    ] {
+        emitter.emit(event).unwrap();
+    }
+    emitter.flush().unwrap();
+    drop(emitter);
+    String::from_utf8(output).unwrap()
+}
+
+#[test]
+fn test_tag_with_flow_indicators() {
+    // In a shorthand tag, the emitter escapes ',', '[', and ']'.
+    assert_eq!("!a%2Cb x\n", emit_tagged_scalar("!a,b"));
+    assert_eq!("!a%5Bb%5D x\n", emit_tagged_scalar("!a[b]"));
+    assert_eq!(
+        "!tag:yaml.org%2C2002:str x\n",
+        emit_tagged_scalar("!tag:yaml.org,2002:str"),
+    );
+
+    // In a verbatim tag, the scanner accepts these characters.
+    assert_eq!(
+        "!<tag:example.com,2000:[x]> x\n",
+        emit_tagged_scalar("tag:example.com,2000:[x]"),
+    );
+    assert_eq!("!!str x\n", emit_tagged_scalar("tag:yaml.org,2002:str"));
 }
