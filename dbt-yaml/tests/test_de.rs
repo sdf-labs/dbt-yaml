@@ -105,6 +105,13 @@ fn test_number_underscores() {
 }
 
 #[test]
+fn test_explicit_key_before_flow_sequence_end() {
+    let expected = vec![BTreeMap::from([(None::<String>, None::<String>)])];
+    test_de("[?]", &expected);
+    test_de("[ ? ]", &expected);
+}
+
+#[test]
 fn test_option() {
     #[derive(Deserialize, PartialEq, Debug)]
     struct Data {

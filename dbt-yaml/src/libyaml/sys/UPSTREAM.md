@@ -69,7 +69,22 @@ The enum values with the discriminant 0, for example `YAML_NO_EVENT`, have
 
 ### Fixes from libyaml
 
-None.
+- Nesting limit (libyaml 0.2.6, CVE-2026-44842): the scanner stops with
+  "exceeded maximum nesting depth" when a new collection makes the number
+  of unclosed `[` and `{` plus the number of indentation levels too large.
+  As in libyaml, a flow collection can be at depth 1000, but a block
+  collection can only be at depth 999. This copy is different from libyaml
+  in two ways:
+  - The limit is the field `max_nest_level` of `yaml_parser_t`, and
+    `yaml_parser_initialize` sets it to 1000. libyaml uses a global
+    variable, and its `yaml_set_max_nest_level` changes the limit for all
+    parsers. This copy has no such function.
+  - The function `yaml_parser_check_nest_level` does the check. libyaml
+    uses the `STACK_LIMIT` macro.
+- Explicit key before the end of a flow sequence (libyaml 0.2.6): in
+  `yaml_parser_parse_flow_sequence_entry_mapping_key`, a `]` directly after
+  `?` ends the key and the sequence. libyaml 0.2.5 skips the `]`, so it
+  rejects `[?]` and accepts `[?] ]`.
 
 ### Local fixes that are not in libyaml
 
@@ -81,8 +96,8 @@ Reviewed up to libyaml 0.2.7 (`1ebd83d894`).
 
 | libyaml commits | Change | Status |
 |---|---|---|
-| `51843fe4`, `8362c8dd`, `ab16c938`, `2ca0fab2`, `849d0aef`, `90a56d45`, `81675b34` | Limit the nesting depth of collections to 1000 (CVE-2026-44842) | Not ported |
-| `588eabff`, `840b65c4` | Parse `]` directly after `?` in a flow sequence, for example `[?]` | Not ported |
+| `51843fe4`, `8362c8dd`, `ab16c938`, `2ca0fab2`, `849d0aef`, `90a56d45`, `81675b34` | Limit the nesting depth of collections to 1000 (CVE-2026-44842) | Ported |
+| `588eabff`, `840b65c4` | Parse `]` directly after `?` in a flow sequence, for example `[?]` | Ported |
 
 The other commits change only the build, the CI, the tests, or the
 documentation.

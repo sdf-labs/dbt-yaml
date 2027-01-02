@@ -3,7 +3,7 @@
 | Target | What it tests |
 |---|---|
 | `fuzz_from_slice` | `from_slice::<Value>` does not panic, hang, or use too much memory. |
-| `fuzz_diff_events` | The internal libyaml parser gives the same events and errors as the `unsafe-libyaml` crate. |
+| `fuzz_diff_events` | The internal libyaml parser gives the same events and errors as the `unsafe-libyaml` crate, except for the fixes from libyaml 0.2.6. The target documentation tells how it compares these inputs. |
 | `fuzz_roundtrip` | A `Value` that `to_string` writes parses back into an equal `Value`. |
 
 ## Run a target

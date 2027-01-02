@@ -4,6 +4,15 @@
 //! Differential test of the libyaml wrapper in dbt-yaml. For each input, the
 //! events and the error from the internal parser of dbt-yaml must be equal to
 //! the events and the error from the `unsafe-libyaml` crate.
+//!
+//! dbt-yaml has the fixes of libyaml 0.2.6, and `unsafe-libyaml` is libyaml
+//! 0.2.5. Thus the target does not compare all inputs in the same way:
+//!
+//! - If dbt-yaml stops at the nesting limit, its events must be the first
+//!   events from `unsafe-libyaml`. The oracle stops after these events,
+//!   because without the limit it can need seconds for a deep input.
+//! - The target skips inputs with a `?` directly before a `]`, for example
+//!   `[?]`.
 
 use dbt_yaml::__internals::{
     self, CollectionStart, Error, ErrorKind, Event, Events, Mark, Scalar, ScalarStyle,
@@ -20,25 +29,100 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
 
-    let expected = oracle(data);
+    if has_explicit_key_before_flow_sequence_end(without_bom(data)) {
+        return;
+    }
 
     let borrowed = __internals::parse(Cow::Borrowed(data));
-    assert_eq!(expected, borrowed, "borrowed input");
-
     let owned = __internals::parse(Cow::Owned(data.to_vec()));
-    assert_eq!(without_repr(expected), owned, "owned input");
+
+    let max_events = stops_at_nesting_limit(&borrowed).then_some(borrowed.events.len());
+    let expected = oracle(data, max_events);
+    assert_same(&expected, &borrowed, "borrowed input");
+    assert_same(&without_repr(expected), &owned, "owned input");
 });
+
+fn stops_at_nesting_limit(events: &Events) -> bool {
+    events
+        .error
+        .as_ref()
+        .is_some_and(|error| error.problem == b"exceeded maximum nesting depth")
+}
+
+fn assert_same(expected: &Events, actual: &Events, input: &str) {
+    if stops_at_nesting_limit(actual) {
+        assert!(
+            expected.events.starts_with(&actual.events),
+            "{input}: the events before the nesting limit are different\n\
+             expected: {expected:#?}\nactual: {actual:#?}",
+        );
+    } else {
+        assert_eq!(expected, actual, "{input}");
+    }
+}
+
+fn without_bom(input: &[u8]) -> &[u8] {
+    input.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(input)
+}
+
+/// Returns true if the tokens of `input` have a KEY token (`?`) directly
+/// before a FLOW-SEQUENCE-END token (`]`). libyaml 0.2.5 skips the `]`, and
+/// libyaml 0.2.6 does not.
+///
+/// The scan stops at a flow depth of more than 1000, because dbt-yaml stops
+/// there at the latest.
+fn has_explicit_key_before_flow_sequence_end(input: &[u8]) -> bool {
+    if !input.contains(&b'?') || !input.contains(&b']') {
+        return false;
+    }
+    unsafe {
+        let mut parser = MaybeUninit::<sys::yaml_parser_t>::uninit();
+        let parser = parser.as_mut_ptr();
+        assert!(sys::yaml_parser_initialize(parser).ok);
+        sys::yaml_parser_set_encoding(parser, sys::YAML_UTF8_ENCODING);
+        sys::yaml_parser_set_input_string(parser, input.as_ptr(), input.len() as u64);
+        let mut previous_is_key = false;
+        let mut flow_depth = 0_usize;
+        let found = loop {
+            let mut token = MaybeUninit::<sys::yaml_token_t>::uninit();
+            let token = token.as_mut_ptr();
+            if sys::yaml_parser_scan(parser, token).fail {
+                break false;
+            }
+            let token_type = (*token).type_;
+            sys::yaml_token_delete(token);
+            if previous_is_key && token_type == sys::YAML_FLOW_SEQUENCE_END_TOKEN {
+                break true;
+            }
+            if token_type == sys::YAML_FLOW_SEQUENCE_START_TOKEN
+                || token_type == sys::YAML_FLOW_MAPPING_START_TOKEN
+            {
+                flow_depth += 1;
+            } else if token_type == sys::YAML_FLOW_SEQUENCE_END_TOKEN
+                || token_type == sys::YAML_FLOW_MAPPING_END_TOKEN
+            {
+                flow_depth = flow_depth.saturating_sub(1);
+            }
+            if token_type == sys::YAML_STREAM_END_TOKEN || flow_depth > 1000 {
+                break false;
+            }
+            previous_is_key = token_type == sys::YAML_KEY_TOKEN;
+        };
+        sys::yaml_parser_delete(parser);
+        found
+    }
+}
 
 /// Returns the events from `unsafe-libyaml`. Like the parser of dbt-yaml, the
 /// oracle does not give libyaml a byte order mark at the start of the input.
 /// Then it moves the positions after the mark.
-fn oracle(input: &[u8]) -> Events {
-    let bom_len = if input.starts_with(b"\xEF\xBB\xBF") {
-        3
-    } else {
-        0
-    };
-    let mut events = libyaml_events(&input[bom_len..]);
+///
+/// If `max_events` is not `None`, the oracle stops after this number of
+/// events.
+fn oracle(input: &[u8], max_events: Option<usize>) -> Events {
+    let rest = without_bom(input);
+    let bom_len = input.len() - rest.len();
+    let mut events = libyaml_events(rest, max_events);
     for (_event, mark) in &mut events.events {
         mark.index += bom_len as u64;
     }
@@ -53,22 +137,32 @@ fn oracle(input: &[u8]) -> Events {
     events
 }
 
-fn libyaml_events(input: &[u8]) -> Events {
+fn libyaml_events(input: &[u8], max_events: Option<usize>) -> Events {
     unsafe {
         let mut parser = MaybeUninit::<sys::yaml_parser_t>::uninit();
         let parser = parser.as_mut_ptr();
         assert!(sys::yaml_parser_initialize(parser).ok);
         sys::yaml_parser_set_encoding(parser, sys::YAML_UTF8_ENCODING);
         sys::yaml_parser_set_input_string(parser, input.as_ptr(), input.len() as u64);
-        let events = drain(parser, input);
+        let events = drain(parser, input, max_events);
         sys::yaml_parser_delete(parser);
         events
     }
 }
 
-unsafe fn drain(parser: *mut sys::yaml_parser_t, input: &[u8]) -> Events {
+unsafe fn drain(
+    parser: *mut sys::yaml_parser_t,
+    input: &[u8],
+    max_events: Option<usize>,
+) -> Events {
     let mut events = Vec::new();
     loop {
+        if max_events == Some(events.len()) {
+            return Events {
+                events,
+                error: None,
+            };
+        }
         let mut event = MaybeUninit::<sys::yaml_event_t>::uninit();
         let event = event.as_mut_ptr();
         if unsafe { sys::yaml_parser_parse(parser, event) }.fail {
